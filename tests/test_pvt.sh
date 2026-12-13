@@ -24,6 +24,9 @@ eq "options: negative temperatures as --temps=-40 (argparse refuses --temps -40)
 eq "options: rows left out stay at the config's corner and temperature, units dropped" \
   "puts [xschem_tools::pvt::cli_args {axes {{type temperature lin {start 0C stop 50 step 25}}}} {models {corner ff temperature 27}}]" \
   "--corners=ff --temps=0,25,50"
+eq "options: a config without a temperature runs at 27 (the schema's default)" \
+  "puts [xschem_tools::pvt::cli_args {axes {{type corner values {tt ss}}}} {models {corner tt}}]" \
+  "--corners=tt,ss --temps=27"
 eq "options: a param row can't be a batch" \
   "catch {xschem_tools::pvt::cli_args {axes {{type param name r values 1}}} $sim} e; puts \$e" \
   "a PVT batch steps corners, temperatures and one supply, not a param"
