@@ -52,12 +52,14 @@ if command -v xschem >/dev/null; then
   cat > "$work/probe.tcl" <<'TCL'
 source $::env(XSCHEM_TOOLS)/xschemrc.snippet
 set f [open $::env(OUT) w]
-puts $f "$::xschem_tools_loaded $::xschem_listen_port [llength [lsearch -all $::tcl_files *xschem_tools.tcl]]"
+puts $f "$::xschem_tools_loaded port=[expr {[info exists ::xschem_listen_port] ? $::xschem_listen_port : {}}] [llength [lsearch -all $::tcl_files *xschem_tools.tcl]]"
 close $f
 TCL
   (cd "$work/proj" && XSCHEM_TOOLS=$here OUT=$work/out KT_XSCHEM_PORT=2077 timeout 30 \
      xschem -q -x --script "$work/probe.tcl" >/dev/null 2>&1)
-  check "xschem: the hooked rc loads the snippet once, port from KT_XSCHEM_PORT" "[ \"\$(cat '$work/out' 2>/dev/null)\" = '1 2077 1' ]"
+  # the snippet leaves xschem_listen_port unset (xschem's own server would listen on every interface); the add-on
+  # opens the server on 127.0.0.1 with KT_XSCHEM_PORT in the GUI, checked in test_layout.sh
+  check "xschem: the hooked rc loads the snippet once and leaves xschem_listen_port unset" "[ \"\$(cat '$work/out' 2>/dev/null)\" = '1 port= 1' ]"
 else
   skip "xschem: not installed"
 fi

@@ -84,8 +84,9 @@ C1 out vss 5f
 .ends
 EOF
 export PDK=sky130A PDK_ROOT=${PDK_ROOT:-/foss/pdks} XSCHEM_TOOLS=$here
-# sky130 needs no .spiceinit; the container's (IHP's) would fail with PDK=sky130A
-export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"
+# the inverter needs no .spiceinit, and the container's (IHP's) would fail with PDK=sky130A. ngspice falls back to
+# ~/.spiceinit when this folder has none, so it gets one that sets nothing.
+export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"; echo '* no PDK init' > "$work/init/.spiceinit"
 gui() {   # gui <mode>
   rm -f "$work/out"
   (cd "$proj" && MODE=$1 OUT=$work/out timeout 120 xvfb-run -a -s "-screen 0 1600x1000x24" \

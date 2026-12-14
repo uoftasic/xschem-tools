@@ -21,7 +21,11 @@ for t in xschem xvfb-run ngspice; do command -v $t >/dev/null || { skip "end to 
 kt=$(printf 'source %s/tcl/simcfg.tcl\nsource %s/tcl/simrun.tcl\nputs [xschem_tools::simrun::python_path]\n' "$here" "$here" | tclsh)
 [ -n "$kt" ] || { skip "end to end: klayout-tools not found"; finish; }
 export KLAYOUT_TOOLS=$(dirname "$kt")
+# the sky130A .spiceinit a user of the container has with PDK=sky130A (ngbehavior=hsa: without it ngspice reads
+# W with nf > 1 differently, and the OTA's schematic gain comes out 0.8 dB low). ngspice falls back to
+# ~/.spiceinit when this folder has none, so it is always filled.
 export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"
+cp "$PDK_ROOT/sky130A/libs.tech/ngspice/spinit" "$work/init/.spiceinit"
 
 project() {   # project <folder>: an xschemrc with the PDK, the folder in the library path, results in simulations/
   mkdir -p "$1"
