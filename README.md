@@ -347,4 +347,11 @@ tests/test_pvt.sh              # PVT batches: options, the contract's fixtures, 
 tests/test_opt.sh              # optimization: the file, .params, the helper on known answers, a run in xschem (SHOTS=<dir>)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
+tests/test_launcher.sh         # the project launcher, its profiles and its window under Xvfb
+tests/test_contract.sh         # the contract against klayout-tools itself: its listener, xprobe and xfollow
+tests/test_e2e.sh              # sky130A inverter and OTA end to end, against tests/e2e/golden.json
+tests/run.sh                   # all of them, with a TAP and JUnit summary
+scripts/test-in-docker.sh      # all of them in the pinned IIC-OSIC-TOOLS image, as CI runs them
 ```
+
+[TESTING.md](TESTING.md) has the details.
