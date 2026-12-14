@@ -43,6 +43,17 @@ eq "extraction: nothing to do (another error)" \
 eq "extraction: --deck-only, and --extract only when asked" \
   "puts [lrange [xschem_tools::simrun::assemble_cmd n.spice c.json 0] 6 end]/[lrange [xschem_tools::simrun::assemble_cmd n.spice c.json 1] 6 end]" \
   "--deck-only/--deck-only --extract"
+eq "compare: measurements from ngspice's output, xt_* and non-numbers left out" \
+  "source $here/tcl/compare.tcl; puts [xschem_tools::compare::measures \"tpd_hl              =  6.6e-11 targ=  1.1e-09 trig=  1.0e-09\nxt_hi0 = 1.8\nA0 = 38.7\nfoo = bar\n\"]" \
+  "tpd_hl 6.6e-11 a0 38.7"
+eq "compare: rows with the change in percent; missing values empty" \
+  "source $here/tcl/compare.tcl; puts [xschem_tools::compare::rows {a 2 b 1 z 0} {a 2.5 c 3 z 1}]" \
+  "{a 2 2.5 +25.00} {b 1 {} {}} {z 0 1 {}} {c {} 3 {}}"
+eq "compare: the CSV" \
+  "source $here/tcl/compare.tcl; puts -nonewline [xschem_tools::compare::csv {{a 2 2.5 +25.00} {b 1 {} {}}} cells.inv=rc]" \
+  "measurement,schematic,extracted (cells.inv=rc),change %
+a,2,2.5,+25.00
+b,1,,"
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
@@ -89,6 +100,7 @@ d = json.load(open(sys.argv[1])); d["cells"] = {"inv": "rc"}
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 res=$(gui extracted); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+res=$(gui compare); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
 # the layout newer than its extracted netlist, then no extracted netlist at all
 touch -d '1 hour ago' "$proj/inv.gds.kt/pex/inv_RC.spice"; touch "$proj/inv.gds"
 res=$(gui stale); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1

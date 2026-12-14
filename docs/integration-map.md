@@ -299,8 +299,11 @@ assembled deck includes its cells file by absolute path, so the corners' decks s
 Checked in `tests/test_sweep.sh`: inv bound to `rc` (a stand-in kpex netlist, 50 fF more on `out`), 8 runs over
 tt/ss × 2 temperatures × 2 supplies, each slower than its schematic run.
 
-Not done: a pre- vs post-layout column in one table (today: two runs, two `measures.csv`), and running kpex when
-the extracted netlist is missing or stale (klayout-tools' `--extract`; `--deck-only` only reports it in a note).
+Pre- vs post-layout in one table: **Compare schematic and layout** (`tcl/compare.tcl`), built 2026-12-13, for a
+single run (not yet per sweep corner). Running kpex when the extracted netlist is missing or stale: offered by
+every run that assembles a deck (`simrun::assemble`, klayout-tools' `--extract`; contract 0.9.0 names the two
+texts it reacts to), built 2026-12-13. Checked in `tests/test_e2e.sh` on klayout-tools' `ota5t`: kpex runs from
+xschem, a0 38.75 dB and UGBW 16.4 MHz after layout against 38.76 dB and 16.6 MHz before.
 
 ### 5.4 Phase 4 (PVT batches through klayout-tools), built 2026-12-07
 

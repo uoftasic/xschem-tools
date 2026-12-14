@@ -11,6 +11,31 @@ proc tk_messageBox {args} {
 set ::boxes {}
 set m .menubar.simulation
 proc wait_idle {var secs} { set t0 [clock seconds]; while {[set $var] && [clock seconds] - $t0 < $secs} { after 100; update } }
+if {$::env(MODE) eq "compare"} {
+    say "compare: the Simulation menu has Compare schematic and layout" \
+        [expr {[$m entrycget 6 -label] eq "Compare schematic and layout"}]
+    xschem_tools::simcfg::apply
+    xschem save
+    $m invoke 6
+    wait_idle xschem_tools::compare::busy 120
+    say "compare: the run ends, no error box" [expr {!$xschem_tools::compare::busy && ![llength $::boxes]}]
+    if {[llength $::boxes]} { puts $::out "     box: [lindex $::boxes end]" }
+    if {[info exists xschem_tools::compare::last]} {
+        set l $xschem_tools::compare::last
+        set r [lsearch -inline -index 0 [dict get $l rows] tpd_hl]
+        lassign $r - a b change
+        say "compare: tpd_hl from both runs, the layout's 5 fF more on out slower ($a -> $b, $change %)" \
+            [expr {$a ne {} && $b ne {} && $b > $a && $change > 0}]
+        set f [open [dict get $l csv]]; set csv [read $f]; close $f
+        say "compare: saved as <stem>.compare.csv next to the netlist, with the views in the heading" \
+            [expr {[file tail [dict get $l csv]] eq "tb_inv.compare.csv" && [string match "*extracted (cells.inv=rc)*" $csv]
+                   && [string match "*\ntpd_hl,$a,$b,$change\n*" $csv]}]
+        say "compare: the table window shows the row" \
+            [expr {[winfo exists .xt_compare] && [lindex [.xt_compare.f.t item [lindex [.xt_compare.f.t children {}] 0] -values] 0] eq "tpd_hl"}]
+    } else { say "compare: a result" 0 }
+    close $out
+    exit
+}
 if {$::env(MODE) in {stale missing}} {
     xschem_tools::simcfg::apply
     xschem save

@@ -14,6 +14,7 @@ requirements and troubleshooting. This README is the short version.
 | Hotkeys, stimulus symbols | | [Hotkeys](#hotkeys), [Stimulus symbols](#stimulus-symbols) |
 | Simulation config and its dialog | Simulation > Simulation command… | [Simulation config](#simulation-config) |
 | Post-layout views (kpex netlists) | Simulation > Simulate extracted views | [Extracted views](#extracted-views) |
+| Schematic and layout side by side | Simulation > Compare schematic and layout | [Extracted views](#extracted-views) |
 | LTspice-style `.step` sweeps | Simulation > Sweep (.step)… | [Sweeps](#sweeps-step) |
 | PVT batches (klayout-tools) | Sweep dialog > PVT batch; Simulation > Open PVT results… | [PVT batches](#pvt-batches-klayout-tools) |
 | gm/ID readout and sizing | Simulation > gm/ID of selected transistor | [gm/ID](#gmid) |
@@ -220,6 +221,12 @@ klayout-tools extracts it (`--extract`) and the run carries on. No simulates the
 there is none. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
 the active KLayout data folder's `salt/klayout-tools/python`, or `/foss/designs/klayout-tools/python`. A config with only schematic views
 is refused: use xschem's own **Simulate**, which this leaves untouched.
+
+**Simulation > Compare schematic and layout** runs the testbench twice, once from xschem's netlist (every cell
+from its schematic) and once from the assembled deck, and shows each `meas` result from both runs with the
+change in percent, in a table that also goes to `<name>.compare.csv` in the netlist folder. On klayout-tools'
+`ota5t` OTA in sky130A with its RC view: open-loop gain 38.76 dB before layout and 38.75 dB after, unity-gain
+frequency 16.6 MHz and 16.4 MHz (`tests/test_e2e.sh`).
 
 ## Sweeps (.step)
 

@@ -222,7 +222,7 @@ The same bindings apply to sweeps, PVT batches and optimization: each assembles 
 
 When klayout-tools can't assemble the deck because a bound view's kpex netlist doesn't exist (`inv: no rc
 netlist (…); extract it …`), or assembles it with the note that the netlist is older than its layout,
-Simulate extracted views, Sweep and Optimize ask:
+Simulate extracted views, Sweep, Optimize and Compare ask:
 
 * **Yes**: klayout-tools runs again with `--extract`, which runs kpex on every bound view that is missing or
   stale (against the cell's schematic, as **Verify > Extract parasitics** does in KLayout), then assembles the
@@ -231,6 +231,23 @@ Simulate extracted views, Sweep and Optimize ask:
   with klayout-tools' message.
 
 The two texts it reacts to are in contract/sim-config.md (Netlist source).
+
+### Comparing schematic and layout
+
+**Simulation > Compare schematic and layout** answers "what did the layout cost?" in one step. With the same
+config as Simulate extracted views, it:
+
+1. offers to regenerate stale blocks and netlists the testbench, as above;
+2. runs `ngspice -b` on xschem's netlist in the netlist folder: every cell from its schematic, the run xschem's
+   Simulate would do (output in `<name>.compare.log`);
+3. has klayout-tools assemble the deck (extracting first if needed, as above) and runs it in `<netlist>.kt/`;
+4. shows a table with one row per `meas` result: schematic, extracted (with the bindings in the heading) and
+   the change in percent of the schematic value. Click a heading to sort. The table is also saved as
+   `<name>.compare.csv` in the netlist folder.
+
+A measurement that only one run has shows "—" in the other. A failed `meas` is named on the status bar, as in
+Simulate extracted views. The raw files are the ones Simulate and Simulate extracted views write, so either
+run's waves can be opened afterwards.
 
 ---
 
@@ -509,6 +526,7 @@ In xschem's netlist folder (section 1):
 |---|---|
 | `<name>.spice`, `<name>.raw` | xschem's netlist, the plain run's raw file |
 | `<name>.spice.kt/` | klayout-tools' assembled deck (extracted views), `<deck>.log` |
+| `<name>.compare.csv`, `<name>.compare.log` | Compare schematic and layout: the table, the schematic run's ngspice output |
 | `<name>.sweep/` | `<name>.<corner>.spice`, `.raw` (one dataset per run), `.log`; `measures.csv` |
 | `<name>.spice.kt/pvt/` | PVT batch: one deck, raw file, log and run record per condition; `results.json` |
 | `<name>.opt/` | `job.json`, `<name>.<corner>.spice` and `.base.spice`, `.eval.log` (last candidate), `result.json` |
@@ -574,6 +592,7 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | `tcl/pvt.tcl` | PVT batches and results |
 | `tcl/gmid.tcl`, `python/xt_gmid.py` | gm/ID |
 | `tcl/opt.tcl`, `python/xt_opt.py` | Optimization |
+| `tcl/compare.tcl` | Compare schematic and layout |
 | `symbols/xschem_tools/` | Stimulus symbols |
 | `scripts/hook-xschemrc.sh`, `scripts/check-contract.sh` | Hooking an rc; comparing `contract/` with klayout-tools |
 | `contract/` | Read-only copy of klayout-tools' `docs/contracts/xschem/` |
