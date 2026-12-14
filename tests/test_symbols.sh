@@ -3,6 +3,7 @@
 #   tests/test_symbols.sh        needs xschem and ngspice (skips without them)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 lib=$here/symbols
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
@@ -16,7 +17,7 @@ for s in vpulse vsin vpwl vexp ipulse isin ipwl iexp; do
 done
 
 if ! command -v xschem >/dev/null || ! command -v ngspice >/dev/null; then
-  echo "skip netlist and simulation: xschem or ngspice missing"; exit $fail
+  skip "netlist and simulation: xschem or ngspice missing"; finish
 fi
 tb=$here/tests/stimulus/tb_stimulus.sch
 (cd "$(dirname "$tb")" && xschem -q -x -r -n -o "$work/sim" --tcl "append XSCHEM_LIBRARY_PATH :$lib" "$tb" >"$work/xs.log" 2>&1)
@@ -47,4 +48,4 @@ done
 (cd "$(dirname "$tb")" && xschem -q -x -r -n -o "$work/lvs" \
    --tcl "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore 1; append XSCHEM_LIBRARY_PATH :$lib" "$tb" >/dev/null 2>&1)
 check "lvs_ignore 1: no sources netlisted (instances carry no lvs_ignore of their own)" "! grep -qE '^[VI][0-9]' '$work/lvs/tb_stimulus.spice' && grep -q '^R0 ' '$work/lvs/tb_stimulus.spice'"
-exit $fail
+finish

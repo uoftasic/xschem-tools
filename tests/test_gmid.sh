@@ -5,6 +5,7 @@
 #   tests/test_gmid.sh          SHOTS=<dir> tests/test_gmid.sh   (also saves screenshots)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 work=$(mktemp -d); [ -n "${KEEP:-}" ] && echo "work: $work" || trap 'rm -rf "$work"' EXIT
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -28,7 +29,7 @@ check "tables: a missing one names the file and where it looked" \
 
 T=/foss/examples/analog-course/gmid
 if ! python3 -I -c 'import pygmid' 2>/dev/null || [ ! -f "$T/sg13_lv_nmos.mat" ]; then
-  echo "skip the helper and xschem parts: no pygmid or no IHP tables in $T"; exit $fail
+  skip "the helper and xschem parts: no pygmid or no IHP tables in $T"; finish
 fi
 gm() { python3 -I "$here/python/xt_gmid.py" "$1"; }
 j() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
@@ -61,9 +62,9 @@ sys.exit(not (abs(p['id'] - 2e-5) < 0.02 * 2e-5 and abs(p['gm_id'] - 12) < 0.3 a
 PY"
 
 for t in xschem xvfb-run ngspice; do
-  command -v $t >/dev/null || { echo "skip xschem parts: no $t"; exit $fail; }
+  command -v $t >/dev/null || { skip "xschem parts: no $t"; finish; }
 done
-[ -d "${PDK_ROOT:-/foss/pdks}/ihp-sg13g2" ] || { echo "skip xschem parts: no ihp-sg13g2"; exit $fail; }
+[ -d "${PDK_ROOT:-/foss/pdks}/ihp-sg13g2" ] || { skip "xschem parts: no ihp-sg13g2"; finish; }
 proj=$work/proj; mkdir "$proj"
 cp "$here"/tests/gmid/* "$proj/"
 printf 'source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc\nappend XSCHEM_LIBRARY_PATH :[pwd]\n' \
@@ -76,4 +77,4 @@ export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"
    xschem -q --command "source $here/tests/tcl/gmid_gui.tcl" tb_gmid.sch >"$work/gui.log" 2>&1)
 if [ -s "$work/out" ]; then cat "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
 else echo "FAIL xschem gave no results"; tail -5 "$work/gui.log"; fail=1; fi
-exit $fail
+finish

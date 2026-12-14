@@ -3,6 +3,7 @@
 #   tests/test_hook.sh
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures/xschemrc
 hook=$here/scripts/hook-xschemrc.sh
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -58,6 +59,6 @@ TCL
      xschem -q -x --script "$work/probe.tcl" >/dev/null 2>&1)
   check "xschem: the hooked rc loads the snippet once, port from KT_XSCHEM_PORT" "[ \"\$(cat '$work/out' 2>/dev/null)\" = '1 2077 1' ]"
 else
-  echo "skip xschem: not installed"
+  skip "xschem: not installed"
 fi
-exit $fail
+finish
