@@ -62,7 +62,8 @@ What can go wrong here:
   rc.
 
 **Check it loaded:** a **Layout** menu, and in **Simulation**: Simulation command…, Simulate extracted views,
-Sweep (.step)…, gm/ID of selected transistor, Open PVT results…, Optimize….
+Sweep (.step)…, gm/ID of selected transistor, Open PVT results…, Optimize…, Compare schematic and layout,
+Compare schematic and layout over the sweep.
 
 **Where netlists go.** Everything that netlists (sweeps, PVT, optimization, extracted views) uses xschem's netlist
 folder, as xschem's own Simulate does. IHP's xschemrc sets it to `./simulations` in the project; sky130A and
@@ -249,6 +250,15 @@ config as Simulate extracted views, it:
 A measurement that only one run has shows "—" in the other. A failed `meas` is named on the status bar, as in
 Simulate extracted views. The raw files are the ones Simulate and Simulate extracted views write, so either
 run's waves can be opened afterwards.
+
+**Simulation > Compare schematic and layout over the sweep** asks the same question for every run of the
+testbench's sweep (`<name>.sweep.json`, set up in Sweep (.step)…; section 5). It makes the sweep's decks twice,
+as Sweep makes them: once from xschem's netlist and once from klayout-tools' assembled deck (extracting first if
+needed). All of them go into `<name>.compare/` in the netlist folder (`<name>.sch.<corner>.spice` and
+`<name>.ext.<corner>.spice`, each with its `.raw` and `.log`) and run in parallel, one ngspice per deck. The
+table has a Run column, labelled as in the sweep's own table ("ss 85°C VDD=1.62"), and one row per run and
+measurement. It is saved as `<name>.compare/compare.csv`. A corner whose ngspice run failed on one side is named
+on the status bar and leaves that side empty.
 
 ---
 
@@ -528,11 +538,12 @@ In xschem's netlist folder (section 1):
 | `<name>.spice`, `<name>.raw` | xschem's netlist, the plain run's raw file |
 | `<name>.spice.kt/` | klayout-tools' assembled deck (extracted views), `<deck>.log` |
 | `<name>.compare.csv`, `<name>.compare.log` | Compare schematic and layout: the table, the schematic run's ngspice output |
+| `<name>.compare/` | Compare over the sweep: `<name>.sch.<corner>.*` and `<name>.ext.<corner>.*` (`.spice`, `.raw`, `.log`); `compare.csv` |
 | `<name>.sweep/` | `<name>.<corner>.spice`, `.raw` (one dataset per run), `.log`; `measures.csv` |
 | `<name>.spice.kt/pvt/` | PVT batch: one deck, raw file, log and run record per condition; `results.json` |
 | `<name>.opt/` | `job.json`, `<name>.<corner>.spice` and `.base.spice`, `.eval.log` (last candidate), `result.json` |
 
-Each run replaces its own folder (`.sweep/`, `.opt/`); a PVT batch keeps its folder to resume.
+Each run replaces its own folder (`.sweep/`, `.compare/`, `.opt/`); a PVT batch keeps its folder to resume.
 
 ---
 
@@ -593,7 +604,7 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | `tcl/pvt.tcl` | PVT batches and results |
 | `tcl/gmid.tcl`, `python/xt_gmid.py` | gm/ID |
 | `tcl/opt.tcl`, `python/xt_opt.py` | Optimization |
-| `tcl/compare.tcl` | Compare schematic and layout |
+| `tcl/compare.tcl` | Compare schematic and layout, once and over the sweep |
 | `symbols/xschem_tools/` | Stimulus symbols |
 | `scripts/hook-xschemrc.sh`, `scripts/check-contract.sh` | Hooking an rc; comparing `contract/` with klayout-tools |
 | `contract/` | Read-only copy of klayout-tools' `docs/contracts/xschem/` |

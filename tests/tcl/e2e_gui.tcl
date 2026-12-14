@@ -105,6 +105,31 @@ foreach step $::env(E2E) {
             # the tolerances in golden.json are wider than the layout's effect: check the extracted run differs
             set moved [lmap r $rows {expr {[lindex $r 3] ne {} && abs([lindex $r 3]) >= 0.1 ? [lindex $r 0] : [continue]}}]
             say "compare: the extracted run differs from the schematic one (by 0.1% or more: $moved)" [llength $moved]
+            set ::compare $rows
+        }
+        compare_sweep {
+            # tt and ss at the config's temperature; tt's row must be Compare's (the same decks but for the loop)
+            write $tb.sweep.json {{"version": "0.1.0", "axes": [{"type": "corner", "values": ["tt", "ss"]}]}}
+            xschem_tools::compare::sweep
+            wait xschem_tools::compare::busy 1800
+            file delete $tb.sweep.json
+            set l [expr {[info exists xschem_tools::compare::last] ? $xschem_tools::compare::last : {}}]
+            if {![dict exists $l sw]} { say "compare_sweep: ran" 0 [errors]; continue }
+            set rows [dict get $l rows]
+            set empty [lmap r $rows {expr {[lindex $r 2] eq {} || [lindex $r 3] eq {} ? [lrange $r 0 1] : [continue]}}]
+            say "compare_sweep: [llength $rows] rows for tt and ss, both views measured, none failed ([expr {[clock seconds] - $t0}] s)" \
+                [expr {[lsort -unique [lmap r $rows {lindex $r 0}]] eq {ss tt} && ![llength $empty]
+                       && ![llength [dict get $l failed]] && ![llength [dict get $l bad]]}] "$empty [errors]"
+            if {[info exists ::compare]} {
+                set worst 0
+                foreach c $::compare {
+                    lassign $c name a b
+                    set r [lsearch -inline -exact -index 1 [lsearch -all -inline -exact -index 0 $rows tt] $name]
+                    if {$r eq {}} { set worst 1; continue }
+                    foreach x [list $a $b] y [lrange $r 2 3] { set worst [expr {max($worst, abs($y - $x) / max(abs($x), 1e-30))}] }
+                }
+                say "compare_sweep: tt matches Compare's single run within 0.1% (worst [format %.2g $worst])" [expr {$worst < 0.001}]
+            }
         }
         optimize {
             # target: tpd_hl at wn=2 (one-point param sweep), optimized from wn=1

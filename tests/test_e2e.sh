@@ -5,8 +5,8 @@
 #     the same conditions as a PVT batch through klayout-tools (and within 0.5% of the sweep), and Optimize
 #     back to wn = 2 from wn = 1;
 #   OTA (klayout-tools' designs/ota5t/sky130A with tests/e2e/tb_ota.sch): Simulate (op, ac, tran), Simulate
-#     extracted views with the RC view of its layout (kpex, extracted when the add-on offers it), and Compare
-#     schematic and layout.
+#     extracted views with the RC view of its layout (kpex, extracted when the add-on offers it), Compare
+#     schematic and layout, and the same over a tt/ss sweep.
 #   tests/test_e2e.sh       E2E_ONLY=inv|ota       UPDATE_GOLDEN=1 (rewrite golden.json from this run)
 # Needs xschem, Xvfb, ngspice, sky130A, PyOPUS and klayout-tools (KLAYOUT_TOOLS or the usual places); skips without.
 set -uo pipefail
@@ -62,7 +62,7 @@ if [ "${E2E_ONLY:-ota}" = ota ]; then
   if [ -f "$ota/ota5t.gds" ]; then
     p=$work/ota; project "$p"; cp "$ota"/{ota5t.sch,ota5t.sym,ota5t.gds} "$e2e"/{tb_ota.sch,tb_ota.sim.json} "$p/"
     [ -f "$ota/ota5t.gds.kt.json" ] && cp "$ota/ota5t.gds.kt.json" "$p/"
-    run ota "$p" tb_ota "simulate extracted compare" 2400
+    run ota "$p" tb_ota "simulate extracted compare compare_sweep" 2400
   else
     skip "OTA: no designs/ota5t/sky130A in klayout-tools ($KLAYOUT_TOOLS)"
   fi

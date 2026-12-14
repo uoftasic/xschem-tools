@@ -300,7 +300,8 @@ Checked in `tests/test_sweep.sh`: inv bound to `rc` (a stand-in kpex netlist, 50
 tt/ss × 2 temperatures × 2 supplies, each slower than its schematic run.
 
 Pre- vs post-layout in one table: **Compare schematic and layout** (`tcl/compare.tcl`), built 2026-12-13, for a
-single run (not yet per sweep corner). Running kpex when the extracted netlist is missing or stale: offered by
+single run, and **Compare schematic and layout over the sweep** for every run of the testbench's sweep (both
+sides' decks made by `sweep::decks`, as Sweep makes them). Running kpex when the extracted netlist is missing or stale: offered by
 every run that assembles a deck (`simrun::assemble`, klayout-tools' `--extract`; contract 0.9.0 names the two
 texts it reacts to), built 2026-12-13. Checked in `tests/test_e2e.sh` on klayout-tools' `ota5t`: kpex runs from
 xschem, a0 38.75 dB and UGBW 16.4 MHz after layout against 38.76 dB and 16.6 MHz before.

@@ -72,7 +72,7 @@ this image.
 | `test_symbols.sh` | the stimulus symbols netlisted and simulated in ngspice |
 | `test_simcfg.sh` | sim configs against the contract's fixtures; the SIMCMD and SIMMODELS blocks, `meas` lines after their own analysis; folder and file names with `[ ]`, `$`, braces and spaces, which must not run as Tcl when xschem netlists |
 | `test_simdlg.sh` | the Simulation command dialog |
-| `test_simrun.sh` | Simulate extracted views: klayout-tools' deck, ngspice, loading; failed `meas` lines reported, raw file still loaded |
+| `test_simrun.sh` | Simulate extracted views: klayout-tools' deck, ngspice, loading; failed `meas` lines reported, raw file still loaded; Compare, once and over a tt/ss × 27/85 °C sweep |
 | `test_sweep.sh` | sweeps: the loop in ngspice (tran and ac), a run in xschem, post-layout corners, failed measurements |
 | `test_pvt.sh` | PVT batches through klayout-tools against the interactive sweep; `results.json` against the schema |
 | `test_gmid.sh` | gm/ID lookups against ngspice (IHP), readout and sizing in xschem |
@@ -80,7 +80,7 @@ this image.
 | `test_layout.sh` | xschem → KLayout requests against a stand-in listener; KLayout → xschem through the Tcl server, which must listen on 127.0.0.1 only and refuse connections on the container's network address |
 | `test_launcher.sh` | the project launcher: profiles, corrupt `projects.json` files, the launch environment, the window under Xvfb |
 | `test_contract.sh` | the contract against the pinned klayout-tools: `contract/` matches its copy, versions agree, both sides read the fixture configs, the add-on's requests go to klayout-tools' own listener over TCP (including an over-long error, which `messages.schema.json` caps at 4096 characters), and klayout-tools' own xprobe and xfollow code drives xschem |
-| `test_e2e.sh` | sky130A end to end, numbers checked against `tests/e2e/golden.json`: the inverter through Simulate, a 12-condition sweep, the same conditions as a PVT batch, and Optimize; klayout-tools' `ota5t` OTA through Simulate and Simulate extracted views with its RC view (kpex) |
+| `test_e2e.sh` | sky130A end to end, numbers checked against `tests/e2e/golden.json`: the inverter through Simulate, a 12-condition sweep, the same conditions as a PVT batch, and Optimize; klayout-tools' `ota5t` OTA through Simulate, Simulate extracted views with its RC view (kpex), Compare, and Compare over a tt/ss sweep (its tt rows within 0.1% of Compare's) |
 
 ## Golden values
 

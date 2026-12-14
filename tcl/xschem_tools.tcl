@@ -42,7 +42,7 @@ xschem_tools::tcl_server
 
 # Simulation menu: the simulation-command dialog, Simulate extracted views (tcl/simrun.tcl), Sweep
 # (tcl/sweeprun.tcl), gm/ID (tcl/gmid.tcl), PVT results (tcl/pvt.tcl), Optimize (tcl/opt.tcl) and Compare
-# schematic and layout (tcl/compare.tcl), in the main
+# schematic and layout, once or over the sweep (tcl/compare.tcl), in the main
 # window now and in windows opened later (tcl/keys.tcl calls this as xschem sets them up).
 proc xschem_tools::add_menus {{top .}} {
     set m [expr {$top eq "." ? "" : $top}].menubar.simulation
@@ -56,7 +56,8 @@ proc xschem_tools::add_menus {{top .}} {
     $m insert 4 command -label "Open PVT results…" -command xschem_tools::pvt::open_results
     $m insert 5 command -label "Optimize…" -command xschem_tools::opt::dialog
     $m insert 6 command -label "Compare schematic and layout" -command xschem_tools::compare::run
-    $m insert 7 separator
+    $m insert 7 command -label "Compare schematic and layout over the sweep" -command xschem_tools::compare::sweep
+    $m insert 8 separator
     # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
     set bar [expr {$top eq "." ? "" : $top}].menubar
     if {![winfo exists $bar.xt_layout]} {

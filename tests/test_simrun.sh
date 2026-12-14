@@ -54,6 +54,19 @@ eq "compare: the CSV" \
   "measurement,schematic,extracted (cells.inv=rc),change %
 a,2,2.5,+25.00
 b,1,,"
+sweepsrc="source $here/tcl/sweep.tcl; source $here/tcl/compare.tcl"
+sw='{axes {{type corner values {tt ss}} {type temperature values {27 85}}}}'
+plan='{tt {{temperature 27} {temperature 85}}} {ss {{temperature 27} {temperature 85}}}'
+eq "compare over the sweep: one row per run and measurement, labelled as Sweep labels the run; xt_* left out" \
+  "$sweepsrc; puts [xschem_tools::compare::sweep_rows $sw {$plan} {tt {0 {t 1 xt_hi0 2} 1 {t 2}} ss {0 {T 4} 1 {t 5}}} {tt {0 {t 1.1} 1 {t 2.2}} ss {0 {t 4} 1 {}}}]" \
+  "{{tt 27°C} t 1 1.1 +10.00} {{tt 85°C} t 2 2.2 +10.00} {{ss 27°C} t 4 4 +0.00} {{ss 85°C} t 5 {} {}}"
+eq "compare over the sweep: a corner whose run failed on one side leaves that side empty" \
+  "$sweepsrc; puts [xschem_tools::compare::sweep_rows $sw {$plan} {tt {0 {t 1} 1 {t 2}}} {}]" \
+  "{{tt 27°C} t 1 {} {}} {{tt 85°C} t 2 {} {}}"
+eq "compare over the sweep: the CSV" \
+  "$sweepsrc; puts -nonewline [xschem_tools::compare::sweep_csv {{{tt 27°C} t 1 1.1 +10.00}} cells.inv=rc]" \
+  "run,measurement,schematic,extracted (cells.inv=rc),change %
+tt 27°C,t,1,1.1,+10.00"
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
@@ -102,6 +115,10 @@ json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 res=$(gui extracted); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
 res=$(gui compare); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+echo '{"version": "0.1.0", "axes": [{"type": "corner", "values": ["tt", "ss"]}, {"type": "temperature", "values": [27, 85]}]}' \
+  > "$proj/tb_inv.sweep.json"
+res=$(gui compare_sweep); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+rm "$proj/tb_inv.sweep.json"
 # the layout newer than its extracted netlist, then no extracted netlist at all
 touch -d '1 hour ago' "$proj/inv.gds.kt/pex/inv_RC.spice"; touch "$proj/inv.gds"
 res=$(gui stale); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1

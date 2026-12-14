@@ -14,7 +14,7 @@ requirements and troubleshooting. This README is the short version.
 | Hotkeys, stimulus symbols | | [Hotkeys](#hotkeys), [Stimulus symbols](#stimulus-symbols) |
 | Simulation config and its dialog | Simulation > Simulation command… | [Simulation config](#simulation-config) |
 | Post-layout views (kpex netlists) | Simulation > Simulate extracted views | [Extracted views](#extracted-views) |
-| Schematic and layout side by side | Simulation > Compare schematic and layout | [Extracted views](#extracted-views) |
+| Schematic and layout side by side | Simulation > Compare schematic and layout (… over the sweep) | [Extracted views](#extracted-views) |
 | LTspice-style `.step` sweeps | Simulation > Sweep (.step)… | [Sweeps](#sweeps-step) |
 | PVT batches (klayout-tools) | Sweep dialog > PVT batch; Simulation > Open PVT results… | [PVT batches](#pvt-batches-klayout-tools) |
 | gm/ID readout and sizing | Simulation > gm/ID of selected transistor | [gm/ID](#gmid) |
@@ -229,6 +229,11 @@ from its schematic) and once from the assembled deck, and shows each `meas` resu
 change in percent, in a table that also goes to `<name>.compare.csv` in the netlist folder. On klayout-tools'
 `ota5t` OTA in sky130A with its RC view: open-loop gain 38.76 dB before layout and 38.75 dB after, unity-gain
 frequency 16.6 MHz and 16.4 MHz (`tests/test_e2e.sh`).
+
+**Simulation > Compare schematic and layout over the sweep** does the same for every run of the testbench's
+sweep (`<name>.sweep.json`, see [Sweeps](#sweeps-step)): each corner's deck is made once from xschem's netlist
+and once from the assembled deck, all of them run in parallel, and the table has one row per run and
+measurement. It is saved as `<name>.compare/compare.csv` in the netlist folder, next to the decks and logs.
 
 ## Sweeps (.step)
 

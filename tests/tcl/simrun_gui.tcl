@@ -36,6 +36,45 @@ if {$::env(MODE) eq "compare"} {
     close $out
     exit
 }
+if {$::env(MODE) eq "compare_sweep"} {
+    say "compare_sweep: the Simulation menu has Compare schematic and layout over the sweep" \
+        [expr {[$m entrycget 7 -label] eq "Compare schematic and layout over the sweep"}]
+    xschem_tools::simcfg::apply
+    xschem save
+    $m invoke 7
+    wait_idle xschem_tools::compare::busy 180
+    say "compare_sweep: the run ends, no error box" [expr {!$xschem_tools::compare::busy && ![llength $::boxes]}]
+    if {[llength $::boxes]} { puts $::out "     box: [lindex $::boxes end]" }
+    if {[info exists xschem_tools::compare::last] && [dict exists $xschem_tools::compare::last sw]} {
+        set l $xschem_tools::compare::last
+        set rows [lsearch -all -inline -index 1 [dict get $l rows] tpd_hl]
+        say "compare_sweep: tpd_hl for each of the 4 runs, in the sweep's order" \
+            [expr {[lmap r $rows {lindex $r 0}] eq [list "tt 27°C" "tt 85°C" "ss 27°C" "ss 85°C"]}]
+        set slower [llength [lmap r $rows {lassign $r - - a b c; expr {$a ne {} && $b ne {} && $b > $a && $c > 0 ? 1 : [continue]}}]]
+        say "compare_sweep: in every run the layout's 5 fF more on out is slower ($slower of [llength $rows])" \
+            [expr {$slower == 4}]
+        say "compare_sweep: ss slower than tt in both views at 27 °C" \
+            [expr {[lindex $rows 2 2] > [lindex $rows 0 2] && [lindex $rows 2 3] > [lindex $rows 0 3]}]
+        set f [open [dict get $l csv]]; set csv [read $f]; close $f
+        lassign [lindex $rows 3] run - a b change
+        say "compare_sweep: saved as <stem>.compare/compare.csv, a row per run and measurement" \
+            [expr {[file tail [file dirname [dict get $l csv]]] eq "tb_inv.compare" && [file tail [dict get $l csv]] eq "compare.csv"
+                   && [string match "run,measurement,schematic,extracted (cells.inv=rc),change %\n*" $csv]
+                   && [string match "*\n$run,tpd_hl,$a,$b,$change\n*" $csv]}]
+        set dir [file dirname [dict get $l csv]]
+        say "compare_sweep: one deck per corner and side, with their logs" \
+            [expr {[lsort [lmap x [glob -nocomplain -dir $dir *.spice] {file tail $x}]] eq
+                   {tb_inv.ext.ss.spice tb_inv.ext.tt.spice tb_inv.sch.ss.spice tb_inv.sch.tt.spice}
+                   && [llength [glob -nocomplain -dir $dir *.log]] == 4}]
+        set t .xt_compare.f.t
+        say "compare_sweep: the table window has a Run column and every row" \
+            [expr {[winfo exists $t] && [lindex [$t cget -columns] 0] eq "run"
+                   && [llength [$t children {}]] == [llength [dict get $l rows]]
+                   && [lindex [$t item [lindex [$t children {}] 0] -values] 0] eq "tt 27°C"}]
+    } else { say "compare_sweep: a result" 0 }
+    close $out
+    exit
+}
 if {$::env(MODE) in {stale missing}} {
     xschem_tools::simcfg::apply
     xschem save
