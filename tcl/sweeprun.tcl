@@ -201,8 +201,9 @@ proc xschem_tools::sweeprun::deck_done {corner name raw code text} {
     variable state
     dict incr state running -1
     set f [open [file join [dict get $state dir] [file rootname $name].log] w]; puts -nonewline $f $text; close $f
-    if {[xschem_tools::simrun::measure_failed $text]} { set code 1 }
-    dict lappend state done [list $corner $raw $code [xschem_tools::sweep::measures $text]]
+    # a failed meas leaves that measurement out of its run (finished lists them); the corner still counts
+    set failed [lmap m [xschem_tools::simrun::measure_failures $text] {if {[string match xt_* $m]} continue; set m}]
+    dict lappend state done [list $corner $raw $code [xschem_tools::sweep::measures $text] $failed]
     if {[llength [dict get $state left]] || [dict get $state running]} {
         say 1 "Sweep: [llength [dict get $state done]] of [llength [dict get $state plan]] corners done…"
         next_decks
@@ -219,10 +220,12 @@ proc xschem_tools::sweeprun::finished {} {
     set sw [dict get $state sw]
     set bad {}
     set results {}
+    set failed {}
     foreach p [dict get $state plan] {
         lassign $p corner runs raw
         set d [lsearch -inline -index 0 [dict get $state done] $corner]
-        lassign $d - - code meas
+        lassign $d - - code meas mfailed
+        foreach m $mfailed { if {$m ni $failed} { lappend failed $m } }
         if {$code != 0 || ![file exists [file join $dir $raw]]} { lappend bad "$corner (see [file rootname $raw].log)" }
         set i 0
         foreach r $runs {
@@ -233,7 +236,7 @@ proc xschem_tools::sweeprun::finished {} {
     }
     set csv [file join $dir measures.csv]
     set f [open $csv w]; puts -nonewline $f [xschem_tools::sweep::csv $sw $results]; close $f
-    set last [dict create dir $dir results $results csv $csv bad $bad]
+    set last [dict create dir $dir results $results csv $csv bad $bad failed $failed]
     if {[llength $bad] == [llength [dict get $state plan]]} { fail "Sweep: ngspice failed or wrote no raw file: [join $bad {; }]"; return }
     set type [xschem_tools::sweep::plot_type [dict get $state sim]]
     set nodes [expr {[dict exists $sw plot] ? [dict get $sw plot] : {}}]
@@ -245,8 +248,10 @@ proc xschem_tools::sweeprun::finished {} {
     set secs [format %.1f [expr {([clock milliseconds] - [dict get $state t0]) / 1000.0}]]
     set text "Sweep done: [llength $results] runs in $secs s"
     if {[llength $bad]} { append text "; no results for [join $bad {, }]" }
+    if {[llength $failed]} { append text "; measurement failed in some runs: [join $failed {, }] (empty in the table)" }
     if {$moved} { append text "; no graph: the testbench is no longer shown (the raw files are in $dir)" }
-    say [expr {![llength $bad]}] $text
+    if {[llength [dict get $state notes]]} { append text " ([join [dict get $state notes] {; }])" }
+    say [expr {![llength $bad] && ![llength $failed]}] $text
     if {[llength [concat {*}[lmap r $results {dict keys [xschem_tools::sweep::shown [dict get $r measures]]}]]]} { table }
 }
 

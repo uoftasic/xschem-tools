@@ -286,8 +286,12 @@ JSON in and out; it imports only pygmid and numpy). Checked on IHP sg13_lv_nmos/
   up, and a port such as `vss` has no voltage. The readout reads the op file again each time (a new run rewrites
   it) and then sets `xschem set raw_level 0`.
 
-Not done: sky130A and gf180mcuD tables (a techsweep config per PDK for pygmid's sweep mode, run once into a
-project-level cache), and a gm/ID chart (gm/ID vs. fT, ID/W) next to the readout.
+sky130A and gf180mcuD tables, built 2026-12-13: `python/xt_techsweep.py`. pygmid's sweep mode drives Spectre
+only, so the tables come from ngspice: a 2-D dc sweep (VDS in VGS) per L and VSB with the BSIM4 operating-point
+values saved (`save @m...[gm]` must follow each `reset`; saved before it, only `id` changes along the sweep in
+ngspice 47), written in pygmid's .mat layout. The readout offers to make a missing table into the testbench's
+`gmid/`. The gm/ID chart (fT and ID/W against gm/ID at the device's L, VDS and VSB, `xt_gmid.py`'s `curve`) is in
+the readout window.
 
 ### 5.3 Phase 5 (post-layout corners), built 2026-12-07
 
@@ -299,8 +303,13 @@ assembled deck includes its cells file by absolute path, so the corners' decks s
 Checked in `tests/test_sweep.sh`: inv bound to `rc` (a stand-in kpex netlist, 50 fF more on `out`), 8 runs over
 tt/ss × 2 temperatures × 2 supplies, each slower than its schematic run.
 
-Not done: a pre- vs post-layout column in one table (today: two runs, two `measures.csv`), and running kpex when
-the extracted netlist is missing or stale (klayout-tools' `--extract`; `--deck-only` only reports it in a note).
+Pre- vs post-layout in one table: **Compare schematic and layout** (`tcl/compare.tcl`), built 2026-12-13, for a
+single run, and **Compare schematic and layout over the sweep** for every run of the testbench's sweep (both
+sides' decks made by `sweep::decks`, as Sweep makes them). Running kpex when the extracted netlist is missing or
+stale: offered by
+every run that assembles a deck (`simrun::assemble`, klayout-tools' `--extract`; contract 0.9.0 names the two
+texts it reacts to), built 2026-12-13. Checked in `tests/test_e2e.sh` on klayout-tools' `ota5t`: kpex runs from
+xschem, a0 38.75 dB and UGBW 16.4 MHz after layout against 38.76 dB and 16.6 MHz before.
 
 ### 5.4 Phase 4 (PVT batches through klayout-tools), built 2026-12-07
 

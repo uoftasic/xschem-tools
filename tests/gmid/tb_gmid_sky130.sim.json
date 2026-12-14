@@ -1,0 +1,17 @@
+{
+  "version": "0.9.0",
+  "models": {
+    "pdk": "sky130A",
+    "corner": "tt",
+    "temperature": 27
+  },
+  "analyses": [
+    {
+      "type": "op"
+    }
+  ],
+  "control": [
+    "print @m.xm1.msky130_fd_pr__nfet_01v8[id]",
+    "print @m.xm2.msky130_fd_pr__pfet_01v8[id]"
+  ]
+}

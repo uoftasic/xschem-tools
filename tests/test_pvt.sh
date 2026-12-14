@@ -6,6 +6,7 @@
 #   (the xschem part skips without xschem, xvfb-run, ngspice, or a klayout-tools with the PVT command)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); [ -n "${KEEP:-}" ] && echo "work: $work" || trap 'rm -rf "$work"' EXIT
 fail=0
@@ -24,6 +25,9 @@ eq "options: negative temperatures as --temps=-40 (argparse refuses --temps -40)
 eq "options: rows left out stay at the config's corner and temperature, units dropped" \
   "puts [xschem_tools::pvt::cli_args {axes {{type temperature lin {start 0C stop 50 step 25}}}} {models {corner ff temperature 27}}]" \
   "--corners=ff --temps=0,25,50"
+eq "options: a config without a temperature runs at 27 (the schema's default)" \
+  "puts [xschem_tools::pvt::cli_args {axes {{type corner values {tt ss}}}} {models {corner tt}}]" \
+  "--corners=tt,ss --temps=27"
 eq "options: a param row can't be a batch" \
   "catch {xschem_tools::pvt::cli_args {axes {{type param name r values 1}}} $sim} e; puts \$e" \
   "a PVT batch steps corners, temperatures and one supply, not a param"
@@ -53,10 +57,10 @@ check "a sim config is not PVT results" \
   "tcl 'catch {xschem_tools::pvt::load $fix/sim-config/valid/all_analyses.sim.json} e; puts \$e' | grep -q 'is not PVT results'"
 
 for t in xschem xvfb-run ngspice; do
-  command -v $t >/dev/null || { echo "skip xschem part: no $t"; exit $fail; }
+  command -v $t >/dev/null || { skip "xschem part: no $t"; finish; }
 done
 kt=$(tcl 'set p [xschem_tools::simrun::python_path]; if {[xschem_tools::pvt::has_cli $p]} {puts $p}')
-[ -n "$kt" ] || { echo "skip xschem part: no klayout-tools with the PVT command (contract 0.8.0)"; exit $fail; }
+[ -n "$kt" ] || { skip "xschem part: no klayout-tools with the PVT command (contract 0.8.0)"; finish; }
 proj=$work/proj; mkdir "$proj"
 cp "$fix"/sch/inv.sch "$fix"/sch/inv.sym "$fix"/sch/tb_inv.sch "$fix"/sch/tb_inv.sim.json "$proj/"
 cat > "$proj/tb_inv.sweep.json" <<'EOF'
@@ -78,4 +82,4 @@ check "results.json passes the contract's schema" "[ -n '$results' ] && python3 
 import json, sys, jsonschema
 jsonschema.Draft202012Validator(json.load(open(sys.argv[1]))).validate(json.load(open(sys.argv[2])))
 PY"
-exit $fail
+finish

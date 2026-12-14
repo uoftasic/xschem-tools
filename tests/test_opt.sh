@@ -5,7 +5,13 @@
 #   tests/test_opt.sh          KEEP=1 tests/test_opt.sh   SHOTS=<dir> tests/test_opt.sh
 #   (parts skip without PyOPUS, ngspice, xschem or xvfb-run)
 set -uo pipefail
+# ngspice -p (the helper's pipe mode) crashes at start without an X display in IIC-OSIC-TOOLS 2026.11: give the
+# whole test one (the "no display" check below takes it away again on purpose)
+if [ -z "${DISPLAY:-}" ] && [ -z "${XT_UNDER_XVFB:-}" ] && command -v xvfb-run >/dev/null; then
+  XT_UNDER_XVFB=1 exec xvfb-run -a -s "-screen 0 1600x1000x24" bash "$0" "$@"
+fi
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); [ -n "${KEEP:-}" ] && echo "work: $work" || trap 'rm -rf "$work"' EXIT
 fail=0
@@ -66,7 +72,7 @@ end
 .endc"
 
 if ! python3 -P -s -c 'import pyopus.optimizer.hj' 2>/dev/null || ! command -v ngspice >/dev/null; then
-  echo "skip the helper and xschem parts: no PyOPUS or no ngspice"; exit $fail
+  skip "the helper and xschem parts: no PyOPUS or no ngspice"; finish
 fi
 # the helper on a divider: vo = R2 / (rl + R2); two "corners" with R2 = 1k and 2k
 for r2 in 1k 2k; do
@@ -115,7 +121,23 @@ job hj '[{"measure": "vo", "kind": "target", "value": 0.25}]' tt,ss
 check "helper: a missing measurement costs 1e6, the result says not met" \
   "[ \"\$(r \"d['best']['cost'] >= 1e6, d['best']['worst']['vo target']\")\" = 'True None' ]"
 
-for t in xschem xvfb-run; do command -v $t >/dev/null || { echo "skip xschem part: no $t"; exit $fail; }; done
+# ngspice failing ends the run as failed with the reason, never "done" with every candidate at the missing-
+# measurement cost (and a meaningless best point)
+sed -i 's/^\* no measurement$/print vo/' "$work/div.ss.spice"
+mkdir -p "$work/fakebin"
+printf '#!/bin/sh\nkill -SEGV $$\n' > "$work/fakebin/ngspice"; chmod +x "$work/fakebin/ngspice"
+PATH="$work/fakebin:$PATH" job hj '[{"measure": "vo", "kind": "target", "value": 0.25}]' tt; code=$?
+check "helper: ngspice crashing fails the run, with the signal (exit $code)" \
+  "[ $code = 1 ] && [ \"\$(r \"d['status'], 'crashed (signal 11)' in d['error']\")\" = 'failed True' ]"
+printf '#!/bin/sh\nexit 3\n' > "$work/fakebin/ngspice"
+PATH="$work/fakebin:$PATH" job hj '[{"measure": "vo", "kind": "target", "value": 0.25}]' tt; code=$?
+check "helper: ngspice ending at once fails the run, with its exit code" \
+  "[ $code = 1 ] && [ \"\$(r \"d['status'], 'ngspice ended (exit 3)' in d['error']\")\" = 'failed True' ]"
+(unset DISPLAY; job hj '[{"measure": "vo", "kind": "target", "value": 0.25}]' tt)
+check "helper without a display: the right answer, or failed saying it needs a display ($(r "d['status']"))" \
+  "[ \"\$(r \"d['status'] == 'failed' and 'xvfb-run' in d['error'] or d['status'] == 'done' and abs(d['best']['x']['rl'] / 3000 - 1) < 0.01\")\" = True ]"
+
+for t in xschem xvfb-run; do command -v $t >/dev/null || { skip "xschem part: no $t"; finish; }; done
 proj=$work/proj; mkdir "$proj"
 cp "$fix"/sch/inv.sym "$fix"/sch/tb_inv.sim.json "$proj/"
 # M1 W={wn}; the testbench defines wn in a code block, and wq in a param.sym (only read)
@@ -134,4 +156,4 @@ export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"
    xschem -q --command "source $here/tests/tcl/opt_gui.tcl" tb_inv.sch >"$work/gui.log" 2>&1)
 if [ -s "$work/out" ]; then cat "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
 else echo "FAIL xschem gave no results"; tail -5 "$work/gui.log"; fail=1; fi
-exit $fail
+finish

@@ -4,6 +4,7 @@
 #   tests/test_simdlg.sh          SHOTS=<dir> tests/test_simdlg.sh   (also saves screenshots, .xwd)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
@@ -28,7 +29,7 @@ check "two analyses of one type are refused" \
 check "the preview is ngspice's line" \
   "[ \"\$(tcl 'xschem_tools::simdlg::defaults; set xschem_tools::simdlg::v(dc,source) VIN; puts [xschem_tools::simdlg::preview dc]')\" = 'dc VIN 0 1.8 10m' ]"
 
-if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then echo "skip xschem parts"; exit $fail; fi
+if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then skip "xschem parts"; finish; fi
 # a project like a user's: its xschemrc sources the PDK's, then the hook
 proj=$work/proj; mkdir "$proj"
 cp "$fix"/sch/inv.sch "$fix"/sch/inv.sym "$proj/"
@@ -66,4 +67,4 @@ open(sys.argv[2], "w").write(t)
 PY
 rm -f "$proj/tb_inv.sim.json"
 res=$(gui handwritten); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
-exit $fail
+finish

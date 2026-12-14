@@ -15,11 +15,34 @@ source [file join $::xschem_tools::dir sweeprun.tcl]
 source [file join $::xschem_tools::dir gmid.tcl]
 source [file join $::xschem_tools::dir pvt.tcl]
 source [file join $::xschem_tools::dir opt.tcl]
+source [file join $::xschem_tools::dir compare.tcl]
 
 if {![info exists ::has_x]} {return}
 
+# Cross-probing (contract/environment.md, messages.md section 1): KLayout sends Tcl commands to xschem's Tcl
+# server. xschem's own server (set xschem_listen_port) listens on every interface, so any host that can reach
+# the port can run commands in xschem. The add-on opens the server on 127.0.0.1 only, with xschem's own
+# connection handler (xschem_server), so what it accepts and answers is xschem's. It stays off with
+# `set xschem_tools_tcl_server 0` in the rc, and when the rc sets xschem_listen_port (xschem's server then).
+# Returns the server channel, or {} when there is none.
+proc xschem_tools::tcl_server {} {
+    variable server
+    if {[info exists server]} { return $server }
+    if {[info exists ::xschem_tools_tcl_server] && [string is false -strict $::xschem_tools_tcl_server]} { return {} }
+    if {[info exists ::xschem_listen_port] && $::xschem_listen_port ne {}} { return {} }
+    set port 2021
+    if {[info exists ::env(KT_XSCHEM_PORT)] && $::env(KT_XSCHEM_PORT) ne {}} { set port $::env(KT_XSCHEM_PORT) }
+    if {[catch {socket -server xschem_server -myaddr 127.0.0.1 $port} chan]} {
+        puts stderr "xschem-tools: no Tcl server for cross-probing on 127.0.0.1:$port: $chan"
+        return {}
+    }
+    set server $chan
+}
+xschem_tools::tcl_server
+
 # Simulation menu: the simulation-command dialog, Simulate extracted views (tcl/simrun.tcl), Sweep
-# (tcl/sweeprun.tcl), gm/ID (tcl/gmid.tcl), PVT results (tcl/pvt.tcl) and Optimize (tcl/opt.tcl), in the main
+# (tcl/sweeprun.tcl), gm/ID (tcl/gmid.tcl), PVT results (tcl/pvt.tcl), Optimize (tcl/opt.tcl) and Compare
+# schematic and layout, once or over the sweep (tcl/compare.tcl), in the main
 # window now and in windows opened later (tcl/keys.tcl calls this as xschem sets them up).
 proc xschem_tools::add_menus {{top .}} {
     set m [expr {$top eq "." ? "" : $top}].menubar.simulation
@@ -32,7 +55,9 @@ proc xschem_tools::add_menus {{top .}} {
     $m insert 3 command -label "gm/ID of selected transistor" -command xschem_tools::gmid::show -accelerator $acc
     $m insert 4 command -label "Open PVT results…" -command xschem_tools::pvt::open_results
     $m insert 5 command -label "Optimize…" -command xschem_tools::opt::dialog
-    $m insert 6 separator
+    $m insert 6 command -label "Compare schematic and layout" -command xschem_tools::compare::run
+    $m insert 7 command -label "Compare schematic and layout over the sweep" -command xschem_tools::compare::sweep
+    $m insert 8 separator
     # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
     set bar [expr {$top eq "." ? "" : $top}].menubar
     if {![winfo exists $bar.xt_layout]} {

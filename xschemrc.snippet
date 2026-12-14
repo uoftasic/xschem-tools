@@ -2,7 +2,9 @@
 # Sourced by the hook block at the end of an xschemrc, after its PDK setup. Safe to source more than once.
 if {[info exists ::xschem_tools_loaded]} {return}
 set ::xschem_tools_loaded 1
-if {[info exists ::env(KT_XSCHEM_PORT)]} {set ::xschem_listen_port $::env(KT_XSCHEM_PORT)} else {set ::xschem_listen_port 2021}
+# xschem's Tcl server is not turned on here: xschem_listen_port would make it listen on every interface.
+# tcl/xschem_tools.tcl opens it on 127.0.0.1 only ($KT_XSCHEM_PORT, default 2021) for cross-probing;
+# set xschem_tools_tcl_server 0 before the hook to leave it off.
 # the stimulus symbols (symbols/xschem_tools/*.sym, placed as xschem_tools/<name>.sym); after the PDK rc,
 # which resets XSCHEM_LIBRARY_PATH
 append ::XSCHEM_LIBRARY_PATH :[file join [file dirname [file normalize [info script]]] symbols]
