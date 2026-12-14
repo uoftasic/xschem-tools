@@ -14,6 +14,9 @@ Requests (``table`` is the .mat file's path):
   {"op": "size",  "table": T, "L": 0.5, "GM_ID": 12, "ID": 10e-6, "VDS": 0.6, "VSB": 0, "M": 1}
       -> W of one of the M devices that together carry ID, the fingers (ng) that keep each near the table's W,
          VGS, ID/W, fT, gm/gds
+  {"op": "curve", "table": T, "L": 0.5, "VDS": 0.6, "VSB": 0}
+      -> gm/ID, fT and ID/W over the table's VGS axis at that L, VDS and VSB, by increasing gm/ID (the gm/ID
+         chart): {"gm_id": [...], "ft": [...], "id_w": [...]}; points without current or past 40 /V left out
 
 ID/W holds for the table's finger width only (W/ng; checked on IHP sg13_lv_nmos: exact at 5 um per finger, 14%
 off at 1 um), so "point" takes W and NG and says how far the finger width is from the table's.
@@ -134,14 +137,32 @@ def size(t, q):
             "ft": gm_cgg / (2 * math.pi) if gm_cgg else None, "gm_gds": scalar(t.look_up("GM_GDS", **kw)), "region": region(gm_id)}
 
 
+def curve(t, q):
+    import numpy as np
+    d = data(t)
+    L, vds, vsb = float(q["L"]), float(q["VDS"]), float(q.get("VSB", 0.0))
+    for name, v, axis in (("L", L, d["L"]), ("VDS", vds, d["VDS"]), ("VSB", vsb, d["VSB"])):
+        check_range(name, v, axis)
+    kw = dict(L=L, VGS=np.atleast_1d(d["VGS"]).astype(float), VDS=vds, VSB=vsb)
+    gm_id = np.ravel(t.look_up("GM_ID", **kw))
+    id_w = np.ravel(t.look_up("ID_W", **kw))
+    gm_cgg = np.ravel(t.look_up("GM_CGG", **kw))
+    keep = np.isfinite(gm_id) & np.isfinite(id_w) & np.isfinite(gm_cgg) & (id_w > 0) & (gm_id > 0) & (gm_id <= 40)
+    order = np.argsort(gm_id[keep])
+    return {"gm_id": [float(x) for x in gm_id[keep][order]],
+            "ft": [float(x) for x in (gm_cgg[keep][order] / (2 * math.pi))],
+            "id_w": [float(x) for x in id_w[keep][order]]}
+
+
 def main(argv):
     try:
         q = json.loads(argv[1])
         op = q.get("op")
-        if op not in ("info", "point", "size"):
-            raise ValueError("op must be info, point or size")
+        if op not in ("info", "point", "size", "curve"):
+            raise ValueError("op must be info, point, size or curve")
         t = load(q["table"])
-        out = {"info": info, "point": lambda t: point(t, q), "size": lambda t: size(t, q)}[op](t)
+        out = {"info": info, "point": lambda t: point(t, q), "size": lambda t: size(t, q),
+               "curve": lambda t: curve(t, q)}[op](t)
         out["ok"] = True
     except Exception as e:  # every error goes back as JSON
         out = {"ok": False, "error": "%s: %s" % (type(e).__name__, e) if not isinstance(e, ValueError) else str(e)}

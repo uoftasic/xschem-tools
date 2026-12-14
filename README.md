@@ -297,7 +297,8 @@ Monte Carlo is not in this dialog: see [docs/integration-map.md](docs/integratio
 After an operating-point run, select a transistor and use **Simulation > gm/ID of selected transistor**
 (Ctrl+Shift+G). The add-on reads its terminal voltages from the op results, also inside a subcircuit (ports map to
 the testbench's nets), and looks them up in a gm/ID table: gm/ID and the inversion level, fT, gm/gds, VT and the
-drain current the table predicts for the device's W. **Size…** goes the other way: give gm/ID, the drain current,
+drain current the table predicts for the device's W, and a chart of fT and ID/W against gm/ID at the device's L
+and bias, with its operating point marked. **Size…** goes the other way: give gm/ID, the drain current,
 L and the bias, and it computes W, VGS and the number of fingers. **Apply** writes W, L and the fingers to the
 instance as one undo step; run the op again to check.
 
@@ -306,8 +307,10 @@ instance as one undo step; run the op again to check.
 
 Tables are pygmid techsweep files named after the device's model, `<model>.mat` (`sg13_lv_nmos.mat`), found in
 `$XT_GMID_DIR` (colon separated), the testbench's `gmid/` folder, or `/foss/examples/analog-course/gmid`, where
-IIC-OSIC-TOOLS ships IHP's (lv and hv, nmos and pmos). sky130A and gf180mcuD have none: make them once with
-`python3 -m pygmid --mode sweep --config <file>`. A table holds one device of a reference width (IHP's: 5 µm);
+IIC-OSIC-TOOLS ships IHP's (lv and hv, nmos and pmos). sky130A and gf180mcuD have none: the first readout of
+one of their transistors offers to make its table into the testbench's `gmid/` (ngspice in the background, a minute
+or two per model), or run `python3 -I python/xt_techsweep.py --pdk sky130A --out <folder>` for all of a PDK's
+models. A table holds one device of a reference width (IHP's: 5 µm);
 current per µm is the table's only for fingers of that width, so the readout warns when the device's finger width
 (W/ng) is far from it, and Size… picks fingers close to it. On IHP's tables the predicted drain current matches
 ngspice within 1% at the reference finger width; at 1 µm fingers it is 14% off.

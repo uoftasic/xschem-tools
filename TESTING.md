@@ -75,7 +75,7 @@ this image.
 | `test_simrun.sh` | Simulate extracted views: klayout-tools' deck, ngspice, loading; failed `meas` lines reported, raw file still loaded; Compare, once and over a tt/ss × 27/85 °C sweep |
 | `test_sweep.sh` | sweeps: the loop in ngspice (tran and ac), a run in xschem, post-layout corners, failed measurements |
 | `test_pvt.sh` | PVT batches through klayout-tools against the interactive sweep; `results.json` against the schema |
-| `test_gmid.sh` | gm/ID lookups against ngspice (IHP), readout and sizing in xschem |
+| `test_gmid.sh` | gm/ID lookups against ngspice (IHP), readout and sizing in xschem; sky130A and gf180mcuD tables from `xt_techsweep.py` against ngspice's op; the sky130A readout making its tables and drawing the chart (`XT_TECHSWEEP_QUICK=1`: a coarse grid) |
 | `test_opt.sh` | the optimizer: files, `.param` editing, the helper on known answers, ngspice crashing or exiting, a run in xschem |
 | `test_layout.sh` | xschem → KLayout requests against a stand-in listener; KLayout → xschem through the Tcl server, which must listen on 127.0.0.1 only and refuse connections on the container's network address |
 | `test_launcher.sh` | the project launcher: profiles, corrupt `projects.json` files, the launch environment, the window under Xvfb |

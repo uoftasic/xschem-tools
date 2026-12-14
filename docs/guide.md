@@ -384,6 +384,9 @@ and use **Simulation > gm/ID of selected transistor** (Ctrl+Shift+G). It works i
   `sg13_lv_nmos`, `sg13_lv_pmos`, `sg13_hv_nmos`, `sg13_hv_pmos`, from IIC-OSIC-TOOLS' analog course).
 * **Shown:** gm/ID and the inversion level (weak ≥ 20/V, moderate ≥ 10/V, else strong), fT (gm/Cgg/2π), gm/gds,
   VT, the drain current the table predicts for W × m, the table's corner and temperature.
+* **Chart:** fT and ID/W (log scale) against gm/ID, from the table at the device's L, VDS and VSB over the
+  table's VGS range, with the operating point in red. It shows what moving along gm/ID trades: speed against
+  current per µm. Points more than four decades below the highest value are off the chart.
 
 A table holds one device of a reference width (IHP's: 5 µm). Current per µm depends on the finger width (W/ng),
 so the predicted current is the table's only near that width: on IHP's tables it matches ngspice within 1% at
@@ -403,9 +406,27 @@ next Compute; Apply refuses if you have moved to another schematic.
 
 ### Tables for sky130A and gf180mcuD
 
-None ship with the PDKs. Make them once with pygmid's sweep mode (`python3 -m pygmid --mode sweep --config
-<file>`, a techsweep config naming the PDK's models and ranges), and put `<model>.mat` in the testbench's `gmid/`
-folder or a folder in `$XT_GMID_DIR`.
+None ship with the PDKs, and pygmid's own sweep mode drives Spectre only. `python/xt_techsweep.py` makes them with
+ngspice. When the readout finds no table for a model it knows, it asks whether to make it, into
+`<testbench folder>/gmid/<model>.mat`, where every testbench in that folder finds it. The sweep runs in the
+background (80 to 130 s for a sky130A model and 40 s for a gf180mcuD 3.3 V one, measured on a machine busy with
+other jobs) and the readout opens when it is done. From a shell, for all of a PDK's models:
+
+```sh
+python3 -I $XSCHEM_TOOLS/python/xt_techsweep.py --pdk sky130A --out gmid        # or --pdk gf180mcuD
+python3 -I $XSCHEM_TOOLS/python/xt_techsweep.py --pdk sky130A --out gmid --models nfet_01v8,pfet_01v8
+```
+
+| PDK | Models | L (µm) | VGS, VDS | VSB |
+|---|---|---|---|---|
+| sky130A | nfet_01v8, pfet_01v8, nfet_01v8_lvt, pfet_01v8_lvt, pfet_01v8_hvt | 0.15 to 10, 14 values | 0 to 1.8 V, 25 mV | 0, 0.3, 0.6, 0.9 V |
+| gf180mcuD | nfet_03v3, pfet_03v3 | 0.28 to 10, 11 values | 0 to 3.3 V, 50 mV | 0, 0.5, 1, 1.5 V |
+| gf180mcuD | nfet_06v0, pfet_06v0 | 0.5 to 10, 10 values | 0 to 6 V, 50 mV | 0, 1, 2, 3 V |
+
+Each table is one device of W = 5 µm in one finger, tt, 27 °C, swept with a 2-D dc sweep (VDS inside VGS) for
+each L and VSB, the device's operating-point values saved at every point. ngspice runs in a folder of its own whose
+`.spiceinit` sets `ngbehavior=hsa`. `tests/test_gmid.sh` checks ID and gm/ID from each PDK's nmos and pmos table
+against ngspice's `op` of the same device (within 0.5%).
 
 The lookups run in `python/xt_gmid.py` (pygmid, numpy), one process per request (about a second).
 
@@ -530,6 +551,7 @@ Next to the testbench (`<name>.sch`):
 | SIMCMD, SIMMODELS blocks in `<name>.sch` | apply / dialog OK | The control block and model lines |
 | a graph (rect, `xt_sweep=1`) in `<name>.sch` | Sweep, PVT | The sweep graph |
 | `.param` lines in `<name>.sch` | Optimize > Apply | The best values |
+| `gmid/<model>.mat` | gm/ID readout, Yes to making a table | A sky130A or gf180mcuD gm/ID table, shared by the folder's testbenches |
 
 In xschem's netlist folder (section 1):
 
@@ -577,7 +599,7 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | "This klayout-tools has no PVT batch command" | klayout-tools older than contract 0.8.0: update it |
 | PVT: "didn't run (exit 2)" | klayout-tools' message follows: often a netlist without the PDK's `.lib` line (regenerate SIMMODELS) or a supply source that isn't in the netlist |
 | gm/ID: "No operating point" | Run the testbench with an op analysis first; the raw file is `<netlist folder>/<raw name>` |
-| gm/ID: "No gm/ID table <model>.mat" | No table for that device (sky130A, gf180mcuD): make one with pygmid (section 7) |
+| gm/ID: "No gm/ID table <model>.mat" | No table for that device: for sky130A and gf180mcuD the readout offers to make it (section 7), so check `PDK` is set; other models need a table made elsewhere |
 | gm/ID: "outside the table" | The bias or L is outside the table's sweep (IHP: VGS, VDS 0–1.5 V, L 0.13–10 µm) |
 | Optimize: every candidate costs 1e6 | A goal's measurement is missing in some run: check the `meas` line in the config and `<name>.opt/<name>.<corner>.eval.log` |
 | Optimize failed: "ngspice crashed (signal 11) … needs an X display" | `ngspice -p` crashes without a display in IIC-OSIC-TOOLS 2026.11; xschem's GUI has one, a script needs `xvfb-run` |
