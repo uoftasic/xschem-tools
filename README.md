@@ -52,7 +52,9 @@ copy or use a separate KLayout data folder.
 
 The launcher uses Python 3 with Tkinter. In the container, it saves named
 profiles in `/foss/designs/.xschem-tools/projects.json` so they survive recreation.
-Use `--profiles /path/to/projects.json` to select another file.
+Use `--profiles /path/to/projects.json` to select another file. If that file can't
+be read (not JSON, or not a set of profiles), the launcher moves it aside to
+`projects.json.corrupt-<time>`, says so, and starts with no saved projects.
 
 ### Manual setup
 
@@ -94,9 +96,9 @@ export KLAYOUT_TOOLS=/path/to/.tooling/klayout-tools
 * **Netlists and results go to xschem's netlist folder.** IHP's rc sets `./simulations`; sky130A and gf180mcuD
   leave xschem's default `~/.xschem/simulations`, which is lost when the container is recreated. Add
   `set netlist_dir [pwd]/simulations` to the project rc, before the hook block, to keep them.
-* **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
-  warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
-  `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
+* **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally (it prints
+  a warning on the terminal), but KLayout's Show selection in xschem keeps going to the first. Give the second
+  its own `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
 * **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
   extracted views**, **Sweep (.step)…**, **gm/ID of selected transistor**, **Open PVT results…** and
   **Optimize…**. Cross-probing also needs KLayout running with klayout-tools and the layout linked to the
@@ -153,8 +155,13 @@ The **Layout** menu talks to klayout-tools in KLayout over `127.0.0.1`, port `$K
 Replies are shown at the right end of xschem's status bar for 15 s. xschem never waits on KLayout: if it is not
 listening, the message says so at once; if it doesn't answer, the request gives up after 2 s.
 
-The other direction (KLayout's Show selection in xschem and Follow xschem selection) uses xschem's own Tcl
-server, which the add-on turns on (`xschem_listen_port`, `$KT_XSCHEM_PORT`, default 2021).
+The other direction (KLayout's Show selection in xschem and Follow xschem selection) uses xschem's Tcl server,
+which runs any Tcl command it is sent. The add-on opens it on `127.0.0.1` only (`$KT_XSCHEM_PORT`, default 2021),
+with xschem's own connection handler, so other machines can't reach it. xschem's usual way, `set
+xschem_listen_port 2021` in an rc, listens on every network interface: anyone who can reach the port can run
+commands as you. The add-on leaves it alone if an rc sets it. To have no server at all, put `set
+xschem_tools_tcl_server 0` in the project rc before the hook block (cross-probing from KLayout then stops
+working). Any program on the same machine can still connect to `127.0.0.1`.
 
 ## Stimulus symbols
 
