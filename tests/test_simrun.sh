@@ -4,6 +4,7 @@
 #   tests/test_simrun.sh     (the xschem parts skip without xschem, xvfb-run, ngspice or klayout-tools)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
@@ -26,6 +27,9 @@ eq "load: op alone is annotated" \
 eq "deck-only output: the deck, then the notes" \
   "puts [xschem_tools::simrun::deck_of \"/n/tb.spice.kt/tb.schematic.spice\nnote: inv: stale\n\"]" \
   "/n/tb.spice.kt/tb.schematic.spice {{inv: stale}}"
+check "failed measurements: named from ngspice's output, each once, internal ones too" \
+  "[ \"\$(tcl 'puts [xschem_tools::simrun::measure_failures \"a0 = 1\nError: measure  ugbw  when(WHEN) : out of interval\n meas ac ugbw when vdb(vout)=0 failed!\n meas tran t2 when v(x)=1 failed!\nt1 = 2\"]')\" = 'ugbw t2' ]"
+eq "failed measurements: none in a clean run" "puts [llength [xschem_tools::simrun::measure_failures \"a0 = 1\nt1 = 2\n\"]]" 0
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
@@ -35,10 +39,10 @@ check "klayout-tools: custom KLayout data folder" \
   "[ \"\$(KLAYOUT_TOOLS= KLAYOUT_HOME='$work/KLayout data' tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
 
 for t in xschem xvfb-run ngspice; do
-  command -v $t >/dev/null || { echo "skip xschem parts: no $t"; exit $fail; }
+  command -v $t >/dev/null || { skip "xschem parts: no $t"; finish; }
 done
 kt=$(tcl 'puts [xschem_tools::simrun::python_path]')
-[ -n "$kt" ] || { echo "skip xschem parts: klayout-tools not found"; exit $fail; }
+[ -n "$kt" ] || { skip "xschem parts: klayout-tools not found"; finish; }
 
 # a project like a user's, its xschemrc hooked; inv has a layout and a stand-in kpex RC netlist
 proj=$work/proj; mkdir "$proj"
@@ -72,4 +76,4 @@ d = json.load(open(sys.argv[1])); d["cells"] = {"inv": "rc"}
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 res=$(gui extracted); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
-exit $fail
+finish

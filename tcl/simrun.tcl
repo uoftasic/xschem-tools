@@ -253,9 +253,18 @@ proc xschem_tools::simrun::assembled {cfg d code text} {
         [namespace code [list simulated $d $deck $raw $notes]]
 }
 
-# ngspice can exit successfully after a failed .measure and still write the raw file.
-proc xschem_tools::simrun::measure_failed {text} {
-    return [regexp -nocase -line {^[ \t]*(error:[ \t]*measure(ment)?\M|\.?meas(ure)?[ \t]+.*failed!)} $text]
+# ngspice exits successfully after a failed meas and still writes the raw file. The names of the measurements
+# that failed, from its output ("Error: measure  a0  find(AT) : out of interval", "meas ac a0 ... failed!"), each
+# once, in order.
+proc xschem_tools::simrun::measure_failures {text} {
+    set names {}
+    foreach {- name} [regexp -all -inline -nocase -line {^[ \t]*error:[ \t]*measure(?:ment)?[ \t]+(\S+)} $text] {
+        if {$name ni $names} { lappend names $name }
+    }
+    foreach {- name} [regexp -all -inline -nocase -line {^[ \t]*\.?meas(?:ure)?[ \t]+\S+[ \t]+(\S+).*failed!} $text] {
+        if {$name ni $names} { lappend names $name }
+    }
+    return $names
 }
 
 # 3. ngspice ended: keep its output next to the deck, load the raw file
@@ -267,7 +276,10 @@ proc xschem_tools::simrun::simulated {d deck raw notes code text} {
     set meas [regexp -all -inline -line {^\S+\s+=\s+\S+.*$} $text]
     set last [dict create deck $deck raw $raw log $log notes $notes meas $meas code $code]
     if {![file exists $raw]} { fail "ngspice wrote no [file tail $raw] (exit $code); see $log"; return }
-    if {$code != 0 || [measure_failed $text]} { fail "ngspice failed; see $log"; return }
+    if {$code != 0} { fail "ngspice failed (exit $code); see $log"; return }
+    # a failed meas is reported, and the raw file is loaded all the same: the waves show why it failed
+    set failed [measure_failures $text]
+    dict set last failed $failed
     set plan [load_plan $d]
     if {[lindex $plan 0] eq "raw_read"} {
         xschem raw_read $raw [lindex $plan 1]
@@ -277,6 +289,7 @@ proc xschem_tools::simrun::simulated {d deck raw notes code text} {
     }
     set text "Extracted views simulated: [file tail $raw] loaded"
     if {[llength $meas]} { append text "; " [join [lmap m $meas {lrange $m 0 2}] "; "] }
+    if {[llength $failed]} { append text "; measurement failed: [join $failed {, }] (see [file tail $log])" }
     if {[llength $notes]} { append text " (" [join $notes "; "] ")" }
-    say [expr {$code == 0}] $text
+    say [expr {![llength $failed]}] $text
 }

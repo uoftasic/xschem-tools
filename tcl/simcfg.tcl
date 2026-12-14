@@ -186,6 +186,24 @@ proc xschem_tools::simcfg::marker {cfg} {
     return "* kt-sim-config [file tail $cfg] sha256=[sha2::sha256 -hex -filename $cfg]"
 }
 
+# Text that goes literally into a tcleval(...) block. xschem evaluates the block with `uplevel #0 "subst {...}"`
+# (commands, variables and backslashes), so a path holding [ ] $ or \ would run Tcl or break the block. Braces
+# can't be escaped there (a \{ empties the whole block in xschem 3.4.8RC); balanced ones pass through unchanged,
+# unbalanced ones are refused.
+proc xschem_tools::simcfg::tcl_literal {s} {
+    set depth 0
+    foreach c [split $s {}] {
+        if {$c eq "\{"} { incr depth } elseif {$c eq "\}" && [incr depth -1] < 0} { break }
+    }
+    if {$depth != 0} { error "'$s' has unbalanced braces, which xschem's tcleval can't take: rename it" }
+    string map [list \\ \\\\ \[ \\\[ \] \\\] \$ \\\$] $s
+}
+
+# A value for `xschem setprop`, which takes one level of backslashes and the double quotes off what it is given
+proc xschem_tools::simcfg::setprop_value {s} {
+    string map [list \\ \\\\ \" \\\"] $s
+}
+
 proc xschem_tools::simcfg::stem {cfg} {
     set name [file tail $cfg]
     if {[string match *.sim.json $name]} { return [string range $name 0 end-9] }
@@ -223,17 +241,44 @@ proc xschem_tools::simcfg::analysis_line {a} {
     }
 }
 
+# Where the config's control lines go (contract sim-config.md, Output): ngspice's meas works on the current plot,
+# so `meas <type> ...` (ac, dc, tran, sp) goes right after the first analysis of that type; any other line, and a
+# meas whose type has no analysis, after the last one. Returns {after_analysis_index {lines ...} ... end {lines}}.
+proc xschem_tools::simcfg::control_places {d} {
+    set first [dict create]
+    set i 0
+    foreach a [dict get $d analyses] {
+        set t [dict get $a type]
+        if {![dict exists $first $t]} { dict set first $t $i }
+        incr i
+    }
+    set places [dict create end {}]
+    if {![dict exists $d control]} { return $places }
+    foreach line [dict get $d control] {
+        set at end
+        if {[regexp -nocase {^\s*meas(?:ure)?\s+(ac|dc|tran|sp)\M} $line -> t] && [dict exists $first [string tolower $t]]} {
+            set at [dict get $first [string tolower $t]]
+        }
+        dict lappend places $at $line
+    }
+    return $places
+}
+
 proc xschem_tools::simcfg::simcmd {cfg} {
     set d [read $cfg]
     set raw [expr {[dict exists $d output raw] ? [dict get $d output raw] : "[stem $cfg].raw"}]
+    set places [control_places $d]
     set out [list [marker $cfg] .control "save all"]
     set first 1
+    set i 0
     foreach a [dict get $d analyses] {
         lappend out [analysis_line $a] "write $raw"
         # every analysis lands in the same raw file, each as its own plot
         if {$first} { lappend out "set appendwrite"; set first 0 }
+        if {[dict exists $places $i]} { lappend out {*}[dict get $places $i] }
+        incr i
     }
-    if {[dict exists $d control]} { lappend out {*}[dict get $d control] }
+    lappend out {*}[dict get $places end]
     lappend out .endc
     return "[join $out \n]\n"
 }
@@ -246,7 +291,7 @@ proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
     set pdk [dict get $m pdk]
     set p [dict get $PDKS $pdk]
     set root "\$::env(PDK_ROOT)/$pdk"
-    set out [list [marker $cfg]]
+    set out [list [tcl_literal [marker $cfg]]]
     if {$corner eq {}} { set corner [dict get $m corner] }
     if {[llength [dict get $p osdi]]} {
         # compiled models (ihp-sg13g2): loaded before ngspice reads the netlist
@@ -263,7 +308,7 @@ proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
         foreach inc [dict get $m includes] {
             set path [file normalize [file join [file dirname [file normalize $cfg]] $inc]]
             if {[regexp {\s} $path]} { set path "'$path'" }
-            lappend out ".include $path"
+            lappend out ".include [tcl_literal $path]"
         }
     }
     set temp [expr {[dict exists $m temperature] ? [dict get $m temperature] : 27}]
@@ -275,6 +320,8 @@ proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
 # changed since or is gone), foreign (names another file), none (no marker: hand-written).
 proc xschem_tools::simcfg::status {cfg value} {
     if {![regexp {\* kt-sim-config ([^\r\n]+) sha256=([0-9a-f]{64})} $value -> name hash]} { return none }
+    # in SIMMODELS (a tcleval block) the name is escaped (tcl_literal)
+    if {[string match tcleval(* $value]} { set name [subst -nocommands -novariables $name] }
     if {$name ne [file tail $cfg]} { return foreign }
     if {![file readable $cfg] || $hash ne [sha2::sha256 -hex -filename $cfg]} { return stale }
     return current
@@ -315,7 +362,7 @@ proc xschem_tools::simcfg::apply {{cfg {}}} {
         } else {
             lappend did "updated $name"
         }
-        xschem setprop instance $name value $text
+        xschem setprop instance $name value [setprop_value $text]
     }
     return [lreverse $did]
 }
