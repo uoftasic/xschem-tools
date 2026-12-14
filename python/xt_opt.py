@@ -146,6 +146,7 @@ class Spice:
         self.log = os.path.splitext(path)[0] + ".eval.log"
         self.p = None
         self.n = 0
+        self.failure = None
 
     def start(self):
         env = dict(os.environ, OMP_NUM_THREADS="1")
@@ -180,11 +181,13 @@ class Spice:
         if self.p is None or self.p.poll() is not None:
             self.start()
         self.n += 1
+        self.failure = None
         tag = "xt-done-%d" % self.n
         try:
             self.p.stdin.write(self.body.replace(MARKER, MARKER + "\n" + alter) + "echo %s\n" % tag)
             self.p.stdin.flush()
-        except OSError:
+        except OSError:                                     # ngspice already ended
+            self.failure = self.why(False, timeout)
             self.p = None
             return None
         out, end = [], time.monotonic() + timeout
@@ -192,21 +195,46 @@ class Spice:
             try:
                 line = self.lines.get(timeout=max(0.01, end - time.monotonic()))
             except queue.Empty:
-                line = None
-            if line is None:                                # timed out, or ngspice ended
+                line = False
+            if line is None or line is False:              # ngspice ended, or timed out
+                self.failure = self.why(line is False, timeout)
                 self.p.kill()
                 self.p = None
-                out = None
                 break
             if line.strip() == tag:
                 break
             out.append(line)
         with open(self.log, "w") as f:
-            f.write("".join(out) if out is not None else "(no answer: timed out or ngspice ended)\n")
-        return None if out is None else "".join(out)
+            f.write("".join(out))
+            if self.failure:
+                f.write("(no answer: %s)\n" % self.failure)
+        return None if self.failure else "".join(out)
+
+    def why(self, timed_out, timeout):
+        """Why ngspice gave no answer, in words."""
+        if timed_out:
+            return "ngspice gave no answer in %d s" % timeout
+        try:
+            code = self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            code = None
+        if code is not None and code < 0:
+            text = "ngspice crashed (signal %d)" % -code
+            if not os.environ.get("DISPLAY"):
+                # IIC-OSIC-TOOLS 2026.11: ngspice -p crashes at start when there is no X display
+                text += "; ngspice -p needs an X display here: run under xvfb-run or set DISPLAY"
+            return text
+        return "ngspice ended (exit %s)" % code
+
+
+class NgspiceFailed(Exception):
+    """ngspice crashed, ended or hung on a deck where it can't be put down to one candidate."""
 
 
 class Job:
+    # a deck whose ngspice fails this many candidates in a row ends the run
+    MAX_FAILURES = 3
+
     def __init__(self, job):
         self.job = job
         self.decks = job["decks"]
@@ -219,10 +247,21 @@ class Job:
         self.initial = None
         self.history = []
         self.t0 = time.monotonic()
+        self.failures = {d["path"]: 0 for d in self.decks}
 
     def run_deck(self, d, xs):
         alter = "\n".join("alterparam %s = %.6g" % (v["name"], x) for v, x in zip(self.vars, xs))
-        out = self.spice[d["path"]].run(alter, self.job.get("timeout", 600))
+        sp = self.spice[d["path"]]
+        out = sp.run(alter, self.job.get("timeout", 600))
+        if out is None:
+            # the start point must run, and a deck that keeps failing is not one bad candidate: either ends the
+            # run as failed rather than "done" with every candidate at the missing-measurement cost
+            self.failures[d["path"]] += 1
+            if self.initial is None or self.failures[d["path"]] >= self.MAX_FAILURES:
+                raise NgspiceFailed("%s, corner %s: %s; see %s" % (
+                    os.path.basename(d["path"]), d["corner"], sp.failure, os.path.basename(sp.log)))
+        else:
+            self.failures[d["path"]] = 0
         m = measures(out) if out is not None else {}
         return [(d["runs"][i] if i < len(d["runs"]) else "%s #%d" % (d["corner"], i), m.get(i, {}))
                 for i in range(max(len(d["runs"]), len(m)))]

@@ -146,8 +146,10 @@ schema `contract/sim-config.schema.json`). It is the source of truth; klayout-to
 
 * `analyses`: op, tran, ac, dc, noise, in the order they run.
 * `models`: the PDK, the corner (`tt ss ff sf fs`, mapped onto each PDK's library sections) and the temperature.
-* `control`: extra `.control` lines after the analyses: `meas`, `print`, `let`. **Sweeps, PVT batches and the
-  optimizer read their measurements from `meas` lines here.**
+* `control`: extra `.control` lines: `meas`, `print`, `let`. **Sweeps, PVT batches and the optimizer read their
+  measurements from `meas` lines here.** A `meas ac`, `meas dc`, `meas tran` or `meas sp` line is placed right
+  after the first analysis of its type (ngspice measures on the plot it made last); the other lines go after
+  the last analysis.
 * `cells`, `instances`, `default`, `layouts`: which netlist each cell is simulated from (section 4).
 
 ### The blocks it writes
@@ -158,10 +160,17 @@ schema `contract/sim-config.schema.json`). It is the source of truth; klayout-to
   and one `.lib` per device family), and `.temp`. PDK paths go through `tcleval($::env(PDK_ROOT)…)`, so no path is
   fixed in the schematic.
 * **SIMCMD**: the `.control` block: `save all`, then each analysis followed by `write <name>.raw` (with
-  `set appendwrite` after the first), so all analyses land in one raw file; then the control lines.
+  `set appendwrite` after the first), so all analyses land in one raw file, and by the `meas` lines of its type;
+  then the other control lines.
 
 Both start with `* kt-sim-config <file> sha256=<hash of the config>`: a block older than its config is noticed,
 and every run below offers to regenerate stale blocks before netlisting.
+
+xschem runs a `tcleval(…)` block through Tcl's `subst`, so the paths SIMMODELS holds (`includes`, the config's
+name) are written with `[`, `]`, `$` and `\` escaped: a folder or file named with them is read as it is, and
+nothing in a name runs. A name with unbalanced braces is refused (xschem can't take it in a `tcleval`). xschem
+3.4.8RC itself runs a `[command]` in the name of the folder a schematic is opened from, add-on or not: avoid
+brackets in folder names.
 
 ### The dialog
 
@@ -201,7 +210,9 @@ come from KLayout (**Verify > Extract parasitics**) and live in `inv.gds.kt/pex/
 5. loads the raw file: the first tran, ac or dc plot into xschem's waves, or annotates an op-only run on the
    schematic.
 
-All in the background; the status bar shows the steps, then the `meas` results and klayout-tools' notes.
+All in the background; the status bar shows the steps, then the `meas` results and klayout-tools' notes. A
+`meas` that fails (ngspice prints `Error: measure …` and goes on) is named in red on the status bar; the raw
+file is loaded all the same, to see why. Only ngspice failing (a non-zero exit, or no raw file) stops the run.
 klayout-tools is found in `$KLAYOUT_TOOLS/python`, `~/.klayout/salt/klayout-tools/python` or
 `/foss/designs/klayout-tools/python`. A config with only schematic views is refused: that is xschem's Simulate.
 
@@ -455,8 +466,13 @@ newline-delimited JSON ([contract/messages.md](../contract/messages.md)):
 
 Replies show at the right end of the status bar for 15 s. xschem never waits: no listener is reported at once,
 no answer after 2 s. The other direction (KLayout's Show selection in xschem, Follow xschem selection) uses
-xschem's own Tcl server, which the add-on turns on (`xschem_listen_port`, `$KT_XSCHEM_PORT`, default 2021). Only
-the first xschem gets the port; give a second one its own `KT_XSCHEM_PORT` (and a KLayout with the same value).
+xschem's Tcl server, which runs any Tcl it is sent. `tcl/xschem_tools.tcl` opens it on `127.0.0.1` only
+(`socket -server xschem_server -myaddr 127.0.0.1`, `$KT_XSCHEM_PORT`, default 2021), so the protocol and answers
+are xschem's but other machines can't connect. It does not set `xschem_listen_port`: with that, xschem's own
+server listens on every interface. If an rc sets `xschem_listen_port` anyway, the add-on opens nothing and
+xschem's server runs as before; `set xschem_tools_tcl_server 0` before the hook block turns the server off.
+Only the first xschem gets the port (a second prints a warning); give a second one its own `KT_XSCHEM_PORT` (and
+a KLayout with the same value).
 
 ---
 
@@ -520,6 +536,9 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | gm/ID: "No gm/ID table <model>.mat" | No table for that device (sky130A, gf180mcuD): make one with pygmid (section 7) |
 | gm/ID: "outside the table" | The bias or L is outside the table's sweep (IHP: VGS, VDS 0–1.5 V, L 0.13–10 µm) |
 | Optimize: every candidate costs 1e6 | A goal's measurement is missing in some run: check the `meas` line in the config and `<name>.opt/<name>.<corner>.eval.log` |
+| Optimize failed: "ngspice crashed (signal 11) … needs an X display" | `ngspice -p` crashes without a display in IIC-OSIC-TOOLS 2026.11; xschem's GUI has one, a script needs `xvfb-run` |
+| Optimize failed: "ngspice ended" or "gave no answer" | ngspice stopped on the start point, or on three candidates in a row: see `<name>.opt/<name>.<corner>.eval.log` |
+| Sweep or Simulate extracted views: "measurement failed: …" | That `meas` found nothing (the waves are loaded: check them); the other measurements are kept |
 | Optimize: Apply greyed out | None of the variables is defined by a `.param` in the testbench (section 8) |
 | Results gone after recreating the container | The netlist folder was `~/.xschem/simulations`: set `netlist_dir` in the project rc |
 
@@ -592,4 +611,5 @@ tests/test_opt.sh              # optimization: file, .params, the helper on know
 ```
 
 `KEEP=1` keeps a test's work folder; `SHOTS=<dir>` saves the screenshots used in these docs. The xschem parts
-skip, with a note, when xschem, Xvfb, ngspice, klayout-tools, pygmid or PyOPUS is missing.
+skip, with a note, when xschem, Xvfb, ngspice, klayout-tools, pygmid or PyOPUS is missing, and the test then
+exits 77 instead of 0. [TESTING.md](../TESTING.md) covers running everything in the pinned container.
