@@ -214,7 +214,10 @@ A config can bind a cell to its layout's kpex netlist instead of its schematic: 
 5. loads the raw file into xschem (the first tran, ac or dc plot; an op-only run is annotated on the schematic).
 
 Every step runs in the background. The status bar shows progress, then the `meas` results and any klayout-tools
-note, such as an extracted netlist that is older than its layout. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
+note. If a bound cell's layout has not been extracted yet, or was changed after its last extraction, Simulate
+extracted views (and Sweep and Optimize, which assemble the same deck) asks whether to run kpex first; with Yes,
+klayout-tools extracts it (`--extract`) and the run carries on. No simulates the old netlist, or stops when
+there is none. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
 the active KLayout data folder's `salt/klayout-tools/python`, or `/foss/designs/klayout-tools/python`. A config with only schematic views
 is refused: use xschem's own **Simulate**, which this leaves untouched.
 

@@ -218,6 +218,20 @@ klayout-tools is found in `$KLAYOUT_TOOLS/python`, `~/.klayout/salt/klayout-tool
 
 The same bindings apply to sweeps, PVT batches and optimization: each assembles the deck the same way first.
 
+### Extracting from xschem
+
+When klayout-tools can't assemble the deck because a bound view's kpex netlist doesn't exist (`inv: no rc
+netlist (…); extract it …`), or assembles it with the note that the netlist is older than its layout,
+Simulate extracted views, Sweep and Optimize ask:
+
+* **Yes**: klayout-tools runs again with `--extract`, which runs kpex on every bound view that is missing or
+  stale (against the cell's schematic, as **Verify > Extract parasitics** does in KLayout), then assembles the
+  deck. The status bar says "extracting with kpex"; xschem stays usable while it runs.
+* **No**: a stale netlist is simulated as it is (the note stays on the status bar); a missing one stops the run
+  with klayout-tools' message.
+
+The two texts it reacts to are in contract/sim-config.md (Netlist source).
+
 ---
 
 ## 5. Sweeps (.step)

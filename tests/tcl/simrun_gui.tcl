@@ -3,9 +3,35 @@
 # Writes "ok|FAIL name" lines to $::env(OUT), then exits.
 set out [open $::env(OUT) w]
 proc say {name ok} { puts $::out "[expr {$ok ? "ok  " : "FAIL"}] $name"; flush $::out }
-proc tk_messageBox {args} { lappend ::boxes [dict get $args -message]; return ok }
+# yes/no questions (extract with kpex?) are answered no: the stand-in layout can't be extracted
+proc tk_messageBox {args} {
+    lappend ::boxes [dict get $args -message]
+    return [expr {[dict exists $args -type] && [dict get $args -type] eq "yesno" ? "no" : "ok"}]
+}
 set ::boxes {}
 set m .menubar.simulation
+proc wait_idle {var secs} { set t0 [clock seconds]; while {[set $var] && [clock seconds] - $t0 < $secs} { after 100; update } }
+if {$::env(MODE) in {stale missing}} {
+    xschem_tools::simcfg::apply
+    xschem save
+    $m invoke 1
+    wait_idle xschem_tools::simrun::busy 60
+    set q [lsearch -inline $::boxes "*kpex*"]
+    if {$::env(MODE) eq "stale"} {
+        say "stale: asks whether to extract again, naming the old netlist" \
+            [string match "*older than its layout:*inv: the rc netlist is older than*Extract it again now with kpex?*" $q]
+        say "stale: answered no, the old netlist is simulated and the note says it is old" \
+            [expr {[info exists xschem_tools::simrun::last] && [string match "*older than*" [dict get $xschem_tools::simrun::last notes]]
+                   && [llength $::boxes] == 1}]
+    } else {
+        say "missing: asks whether to extract it, naming the netlist" \
+            [string match "*not been extracted yet:*inv: no rc netlist*Extract it now with kpex?*" $q]
+        say "missing: answered no, the run stops with klayout-tools' reason" \
+            [expr {!$xschem_tools::simrun::busy && [string match "*could not assemble*no rc netlist*" [lindex $::boxes end]]}]
+    }
+    close $out
+    exit
+}
 say "$::env(MODE): the Simulation menu has Simulate extracted views" \
     [expr {[$m entrycget 1 -label] eq "Simulate extracted views"}]
 $m invoke 1

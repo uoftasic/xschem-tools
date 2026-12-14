@@ -30,6 +30,19 @@ eq "deck-only output: the deck, then the notes" \
 check "failed measurements: named from ngspice's output, each once, internal ones too" \
   "[ \"\$(tcl 'puts [xschem_tools::simrun::measure_failures \"a0 = 1\nError: measure  ugbw  when(WHEN) : out of interval\n meas ac ugbw when vdb(vout)=0 failed!\n meas tran t2 when v(x)=1 failed!\nt1 = 2\"]')\" = 'ugbw t2' ]"
 eq "failed measurements: none in a clean run" "puts [llength [xschem_tools::simrun::measure_failures \"a0 = 1\nt1 = 2\n\"]]" 0
+eq "extraction: a missing netlist (assembly failed)" \
+  "puts [xschem_tools::simrun::needs_extraction 1 {error: inv: no rc netlist (/p/inv.gds.kt/pex/inv_RC.spice); extract it (Verify > Extract parasitics, or extract=True)} {}]" \
+  "missing {{inv: no rc netlist (/p/inv.gds.kt/pex/inv_RC.spice); extract it (Verify > Extract parasitics, or extract=True)}}"
+eq "extraction: a stale netlist (a note)" \
+  "puts [xschem_tools::simrun::needs_extraction 0 {} {{inv: the rc netlist is older than /p/inv.gds} {other note}}]" \
+  "stale {{inv: the rc netlist is older than /p/inv.gds}}"
+eq "extraction: nothing to do (another note)" \
+  "puts [llength [xschem_tools::simrun::needs_extraction 0 {} {{x2: extracted c from a.gds}}]]" 0
+eq "extraction: nothing to do (another error)" \
+  "puts [llength [xschem_tools::simrun::needs_extraction 1 {error: inv: no layout for its rc view} {}]]" 0
+eq "extraction: --deck-only, and --extract only when asked" \
+  "puts [lrange [xschem_tools::simrun::assemble_cmd n.spice c.json 0] 6 end]/[lrange [xschem_tools::simrun::assemble_cmd n.spice c.json 1] 6 end]" \
+  "--deck-only/--deck-only --extract"
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
@@ -76,4 +89,10 @@ d = json.load(open(sys.argv[1])); d["cells"] = {"inv": "rc"}
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 res=$(gui extracted); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+# the layout newer than its extracted netlist, then no extracted netlist at all
+touch -d '1 hour ago' "$proj/inv.gds.kt/pex/inv_RC.spice"; touch "$proj/inv.gds"
+res=$(gui stale); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+mv "$proj/inv.gds.kt/pex/inv_RC.spice" "$work/"
+res=$(gui missing); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+mv "$work/inv_RC.spice" "$proj/inv.gds.kt/pex/"
 finish

@@ -86,6 +86,36 @@ proc xschem_tools::simrun::deck_of {text} {
     return [list $deck $notes]
 }
 
+# What klayout-tools' answer says about the extracted netlists: {missing <lines>} when assembly failed because one
+# doesn't exist yet ("inv: no rc netlist (...); extract it ..."), {stale <notes>} when one is older than its
+# layout ("inv: the rc netlist is older than inv.gds"), else {}. Either can be extracted with kpex (--extract).
+proc xschem_tools::simrun::needs_extraction {code text notes} {
+    if {$code != 0} {
+        set lines [regexp -all -inline -line {^(?:error: )?\S+: no (?:rc|c|cc|devices) netlist \(.*$} $text]
+        return [expr {[llength $lines] ? [list missing [lmap l $lines {regsub {^error: } $l {}}]] : {}}]
+    }
+    set stale [lmap n $notes {if {![regexp { netlist is older than } $n]} continue; set n}]
+    return [expr {[llength $stale] ? [list stale $stale] : {}}]
+}
+
+# The klayout-tools command that assembles the deck; with `extract`, it first runs kpex on missing or stale views
+proc xschem_tools::simrun::assemble_cmd {net cfg extract} {
+    set cmd [list python3 -m klayout_tools.sim $net --config $cfg --deck-only]
+    if {$extract} { lappend cmd --extract }
+    return $cmd
+}
+
+# Ask whether to extract now (in xschem; tclsh answers no). `what` names the run, `need` is needs_extraction's.
+proc xschem_tools::simrun::offer_extraction {what need} {
+    if {![info exists ::has_x]} { return 0 }
+    lassign $need kind lines
+    set head [expr {$kind eq "missing" ? "The layout has not been extracted yet:" : "The extracted netlist is older than its layout:"}]
+    set tail [expr {$kind eq "missing" ? "Extract it now with kpex? This can take a few minutes; xschem stays usable."
+                                      : "Extract it again now with kpex? No simulates the old netlist."}]
+    return [expr {[tk_messageBox -icon question -type yesno -title $what -parent [xschem get topwindow] \
+                       -message "$head\n[join $lines \n]\n\n$tail"] eq "yes"}]
+}
+
 # -- running a command in the background ----------------------------------------------------------------------
 # Run `cmd` (a list) in `dir`, collect stdout and stderr; when it ends call `done` with {exit_code output}.
 proc xschem_tools::simrun::spawn {dir env cmd done} {
@@ -203,14 +233,38 @@ proc xschem_tools::simrun::extracted {} {
     set busy 1
     set bound [join [lmap {k v} $views {set _ "$k=$v"}] {, }]
     say 1 "Simulate extracted views: assembling the deck ($bound)…"
-    spawn [file dirname $net] $env [list python3 -m klayout_tools.sim $net --config $cfg --deck-only] \
-        [namespace code [list assembled $cfg $d]]
+    assemble "Simulate extracted views" $net $cfg $env [namespace code [list assembled $cfg $d]]
+}
+
+# klayout-tools assembles the deck for the netlist `net` and the config file `cfg` (--deck-only, in the
+# background). When an extracted netlist is missing or older than its layout, offers to extract it with kpex
+# first (--extract). Calls `done ok deck notes`: ok 1 with the deck's path and klayout-tools' notes, ok 0 with
+# the reason in place of the path.
+proc xschem_tools::simrun::assemble {what net cfg env done {extract 0}} {
+    spawn [file dirname $net] $env [assemble_cmd $net $cfg $extract] \
+        [namespace code [list assemble_done $what $net $cfg $env $done $extract]]
+}
+
+proc xschem_tools::simrun::assemble_done {what net cfg env done extract code text} {
+    lassign [deck_of $text] deck notes
+    set need [expr {$extract ? {} : [needs_extraction $code $text $notes]}]
+    if {$need ne {} && [offer_extraction $what $need]} {
+        say 1 "$what: extracting with kpex, then assembling the deck…"
+        assemble $what $net $cfg $env $done 1
+        return
+    }
+    if {$code != 0} {
+        {*}$done 0 "klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]" {}
+    } elseif {![file exists $deck]} {
+        {*}$done 0 "klayout-tools gave no deck:\n$text" {}
+    } else {
+        {*}$done 1 $deck $notes
+    }
 }
 
 # The deck to run for the netlist `net` under the config dict `sim` (file `simcfg`): the netlist itself when every
-# cell is its schematic, else klayout-tools' assembled deck (--deck-only, in the background). Calls
-# `done ok text notes`: ok 1 with the deck's text and klayout-tools' notes, ok 0 with the reason in text. `what`
-# names the caller in messages.
+# cell is its schematic, else klayout-tools' assembled deck (assemble). Calls `done ok text notes`: ok 1 with the
+# deck's text and klayout-tools' notes, ok 0 with the reason in text. `what` names the caller in messages.
 proc xschem_tools::simrun::deck_text {net simcfg sim what done} {
     set views [views $sim]
     if {![llength $views]} {
@@ -223,29 +277,18 @@ proc xschem_tools::simrun::deck_text {net simcfg sim what done} {
         return
     }
     say 1 "$what: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
-    spawn [file dirname $net] $env [list python3 -m klayout_tools.sim $net --config $simcfg --deck-only] \
-        [namespace code [list deck_assembled $what $done]]
+    assemble $what $net $simcfg $env [namespace code [list deck_read $what $done]]
 }
 
-proc xschem_tools::simrun::deck_assembled {what done code text} {
-    if {$code != 0} {
-        {*}$done 0 "$what: klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]" {}
-        return
-    }
-    lassign [deck_of $text] deck notes
-    if {![file exists $deck]} { {*}$done 0 "$what: klayout-tools gave no deck:\n$text" {}; return }
+proc xschem_tools::simrun::deck_read {what done ok deck notes} {
+    if {!$ok} { {*}$done 0 "$what: $deck" {}; return }
     set f [open $deck]; set body [read $f]; close $f
     {*}$done 1 $body $notes
 }
 
 # 2. the deck is written: run ngspice on it in its folder
-proc xschem_tools::simrun::assembled {cfg d code text} {
-    if {$code != 0} {
-        fail "klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]"
-        return
-    }
-    lassign [deck_of $text] deck notes
-    if {![file exists $deck]} { fail "klayout-tools gave no deck:\n$text"; return }
+proc xschem_tools::simrun::assembled {cfg d ok deck notes} {
+    if {!$ok} { fail $deck; return }
     set raw [file join [file dirname $deck] [raw_file $cfg $d]]
     file delete -force $raw
     say 1 "Simulate extracted views: ngspice on [file tail $deck]…"
