@@ -213,7 +213,8 @@ come from KLayout (**Verify > Extract parasitics**) and live in `inv.gds.kt/pex/
 All in the background; the status bar shows the steps, then the `meas` results and klayout-tools' notes. A
 `meas` that fails (ngspice prints `Error: measure …` and goes on) is named in red on the status bar; the raw
 file is loaded all the same, to see why. Only ngspice failing (a non-zero exit, or no raw file) stops the run.
-klayout-tools is found in `$KLAYOUT_TOOLS/python`, `~/.klayout/salt/klayout-tools/python` or
+klayout-tools is found in `$KLAYOUT_TOOLS/python`, the KLayout data folder's `salt/klayout-tools/python`
+(`$KLAYOUT_HOME`, else `~/.klayout`) or
 `/foss/designs/klayout-tools/python`. A config with only schematic views is refused: that is xschem's Simulate.
 
 The same bindings apply to sweeps, PVT batches and optimization: each assembles the deck the same way first.
@@ -222,7 +223,7 @@ The same bindings apply to sweeps, PVT batches and optimization: each assembles 
 
 When klayout-tools can't assemble the deck because a bound view's kpex netlist doesn't exist (`inv: no rc
 netlist (…); extract it …`), or assembles it with the note that the netlist is older than its layout,
-Simulate extracted views, Sweep, Optimize and Compare ask:
+Simulate extracted views, Sweep, Optimize and Compare ask (a PVT batch doesn't: klayout-tools runs it on its own):
 
 * **Yes**: klayout-tools runs again with `--extract`, which runs kpex on every bound view that is missing or
   stale (against the cell's schematic, as **Verify > Extract parasitics** does in KLayout), then assembles the
@@ -230,7 +231,7 @@ Simulate extracted views, Sweep, Optimize and Compare ask:
 * **No**: a stale netlist is simulated as it is (the note stays on the status bar); a missing one stops the run
   with klayout-tools' message.
 
-The two texts it reacts to are in contract/sim-config.md (Netlist source).
+These are the error and note klayout-tools prints; contract/sim-config.md (Netlist source) fixes their wording.
 
 ### Comparing schematic and layout
 

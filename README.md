@@ -19,7 +19,9 @@ requirements and troubleshooting. This README is the short version.
 | PVT batches (klayout-tools) | Sweep dialog > PVT batch; Simulation > Open PVT results… | [PVT batches](#pvt-batches-klayout-tools) |
 | gm/ID readout and sizing | Simulation > gm/ID of selected transistor | [gm/ID](#gmid) |
 | Optimization (PyOPUS) | Simulation > Optimize… | [Optimization](#optimization) |
-| Cross-probing with KLayout | Layout | [Cross-probing](#cross-probing-with-klayout) | The interface with klayout-tools is the contract in
+| Cross-probing with KLayout | Layout | [Cross-probing](#cross-probing-with-klayout) |
+
+The interface with klayout-tools is the contract in
 [contract/](contract/README.md), a read-only copy of klayout-tools' `docs/contracts/xschem/`.
 
 Runs in the IIC-OSIC-TOOLS container (or one laid out like it), from `/foss/designs/xschem-tools`.
@@ -216,7 +218,7 @@ A config can bind a cell to its layout's kpex netlist instead of its schematic: 
 
 Every step runs in the background. The status bar shows progress, then the `meas` results and any klayout-tools
 note. If a bound cell's layout has not been extracted yet, or was changed after its last extraction, Simulate
-extracted views (and Sweep and Optimize, which assemble the same deck) asks whether to run kpex first; with Yes,
+extracted views (and Sweep, Optimize and Compare, which assemble the same deck) asks whether to run kpex first; with Yes,
 klayout-tools extracts it (`--extract`) and the run carries on. No simulates the old netlist, or stops when
 there is none. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
 the active KLayout data folder's `salt/klayout-tools/python`, or `/foss/designs/klayout-tools/python`. A config with only schematic views
@@ -353,5 +355,8 @@ tests/test_e2e.sh              # sky130A inverter and OTA end to end, against te
 tests/run.sh                   # all of them, with a TAP and JUnit summary
 scripts/test-in-docker.sh      # all of them in the pinned IIC-OSIC-TOOLS image, as CI runs them
 ```
+
+The scripts need the container's tools (xschem, ngspice, Xvfb, the PDKs); `scripts/test-in-docker.sh` provides
+them on any machine with Docker.
 
 [TESTING.md](TESTING.md) has the details.

@@ -2,7 +2,9 @@
 
 The tests are shell scripts in `tests/`, one per part of the add-on. Most of them start xschem under Xvfb and
 drive it the way a user would, then check the files, netlists, raw files and status-bar messages that result.
-They need the tools of IIC-OSIC-TOOLS, so the usual way to run them is in that image.
+They need the tools of IIC-OSIC-TOOLS, so the usual way to run them is in that image. README.md and
+docs/guide.md describe the parts being tested; the terms below (klayout-tools, the contract in `contract/`, the
+SIMCMD and SIMMODELS blocks, kpex) are explained there.
 
 ## Running everything
 
@@ -38,7 +40,9 @@ A full run takes about 25 minutes. Options, as environment variables:
 | `XT_STRICT` | `1` | `0` lets missing tools skip instead of fail |
 | `IMAGE` | the pinned digest | try a newer image |
 
-Pass test names to run only those: `scripts/test-in-docker.sh simcfg contract`.
+Pass test names to run only those: `scripts/test-in-docker.sh simcfg contract`. Run directly
+(below), some GUI tests save screenshots with `SHOTS=<dir>` (see README.md), and `scripts/check-contract.sh` compares `contract/` with a
+klayout-tools checkout on its own.
 
 GitHub Actions runs the same script on every pull request and on pushes to main
 (`.github/workflows/tests.yml`) and keeps `tests/out` as an artifact.
@@ -54,7 +58,7 @@ bash tests/test_simcfg.sh       # one script, its output only
 KEEP=1 bash tests/test_e2e.sh   # keep the work folder to look at afterwards
 ```
 
-Here a missing tool makes a script skip that part with a `skip` line and exit 77, which `tests/run.sh` counts as
+In this setup a missing tool makes a script skip that part with a `skip` line and exit 77, which `tests/run.sh` counts as
 SKIP, not as a pass. `XT_STRICT=1 tests/run.sh` counts it as a failure, as the Docker runner does. If there is no
 X display, run under `xvfb-run -a`: ngspice's pipe mode, which the optimizer uses, crashes at start without one in
 this image.
@@ -66,22 +70,23 @@ this image.
 | `test_hook.sh` | `scripts/hook-xschemrc.sh` against `contract/fixtures/xschemrc`, and the hooked rc loading in xschem |
 | `test_keys.sh` | the keymaps, checked against xschem's own `keys.help`, and the keys sent to a drawing window |
 | `test_symbols.sh` | the stimulus symbols netlisted and simulated in ngspice |
-| `test_simcfg.sh` | sim configs against the contract's fixtures; the SIMCMD and SIMMODELS blocks, `meas` lines after their own analysis; folder and file names with `[ ]`, `$`, braces and spaces (nothing in them runs) |
+| `test_simcfg.sh` | sim configs against the contract's fixtures; the SIMCMD and SIMMODELS blocks, `meas` lines after their own analysis; folder and file names with `[ ]`, `$`, braces and spaces, which must not run as Tcl when xschem netlists |
 | `test_simdlg.sh` | the Simulation command dialog |
 | `test_simrun.sh` | Simulate extracted views: klayout-tools' deck, ngspice, loading; failed `meas` lines reported, raw file still loaded |
 | `test_sweep.sh` | sweeps: the loop in ngspice (tran and ac), a run in xschem, post-layout corners, failed measurements |
 | `test_pvt.sh` | PVT batches through klayout-tools against the interactive sweep; `results.json` against the schema |
 | `test_gmid.sh` | gm/ID lookups against ngspice (IHP), readout and sizing in xschem |
 | `test_opt.sh` | the optimizer: files, `.param` editing, the helper on known answers, ngspice crashing or exiting, a run in xschem |
-| `test_layout.sh` | xschem → KLayout requests against a stand-in listener; KLayout → xschem through the Tcl server, which must listen on 127.0.0.1 only and refuse the machine's other address |
+| `test_layout.sh` | xschem → KLayout requests against a stand-in listener; KLayout → xschem through the Tcl server, which must listen on 127.0.0.1 only and refuse connections on the container's network address |
 | `test_launcher.sh` | the project launcher: profiles, corrupt `projects.json` files, the launch environment, the window under Xvfb |
-| `test_contract.sh` | the contract against the pinned klayout-tools: `contract/` matches its copy, versions agree, both sides read the fixture configs, the add-on's requests go to klayout-tools' own listener over TCP (with the 4096-character error limit), and klayout-tools' own xprobe and xfollow code drives xschem |
+| `test_contract.sh` | the contract against the pinned klayout-tools: `contract/` matches its copy, versions agree, both sides read the fixture configs, the add-on's requests go to klayout-tools' own listener over TCP (including an over-long error, which `messages.schema.json` caps at 4096 characters), and klayout-tools' own xprobe and xfollow code drives xschem |
 | `test_e2e.sh` | sky130A end to end, numbers checked against `tests/e2e/golden.json`: the inverter through Simulate, a 12-condition sweep, the same conditions as a PVT batch, and Optimize; klayout-tools' `ota5t` OTA through Simulate and Simulate extracted views with its RC view (kpex) |
 
 ## Golden values
 
 `tests/e2e/golden.json` holds the numbers `test_e2e.sh` expects, per testbench, and the tolerance for each,
-matched by key pattern (first match wins):
+matched by key pattern (first match wins). A key is `<step>.<measurement>`, with the condition in between for
+sweeps and PVT batches (`sweep.tt/-40/1.62.tpd_hl`):
 
 ```json
 "inv": {"tolerances": [["*.tpd_*", {"rel": 0.02}], ["optimize.wn", {"rel": 0.03}]], "values": {...}}
@@ -106,5 +111,7 @@ Add to the script for that part, or make a new `tests/test_<name>.sh`; `tests/ru
 
 For checks inside xschem, write a Tcl script in `tests/tcl/` that the test passes to `xschem --command`, have it
 write `ok`/`FAIL` lines to a file named by an environment variable, and print that file from the shell script.
-`tests/tcl/e2e_gui.tcl` and `tests/tcl/pvt_gui.tcl` are examples. Replace `tk_messageBox` in the script so a
-dialog can't block the run, and wait on the add-on's `busy` variables with `update` in the loop.
+`tests/tcl/e2e_gui.tcl` and `tests/tcl/pvt_gui.tcl` are examples. Redefine `tk_messageBox` in the script as a proc that
+records the message and returns the answer you want, so a dialog can't block the run, and wait for each run to
+end by looping on `update` while its `busy` variable (`xschem_tools::simrun::busy`, `...::compare::busy`, ...)
+is set.
