@@ -427,6 +427,7 @@ proc xschem_tools::opt::finished {} {
     append text [join [lmap {k v} [dict get $r best x] {format "%s %.4g" $k $v}] ", "]
     set missed [lmap {k ok} [dict get $r best met] {if {$ok ne "false" && $ok ne "0"} continue; set k}]
     if {[llength $missed]} { append text "; not met: [join $missed {, }]" }
+    if {[llength [dict get $state notes]]} { append text " ([join [dict get $state notes] {; }])" }
     say [expr {![llength $missed]}] $text
 }
 

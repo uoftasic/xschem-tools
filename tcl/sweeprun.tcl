@@ -250,6 +250,7 @@ proc xschem_tools::sweeprun::finished {} {
     if {[llength $bad]} { append text "; no results for [join $bad {, }]" }
     if {[llength $failed]} { append text "; measurement failed in some runs: [join $failed {, }] (empty in the table)" }
     if {$moved} { append text "; no graph: the testbench is no longer shown (the raw files are in $dir)" }
+    if {[llength [dict get $state notes]]} { append text " ([join [dict get $state notes] {; }])" }
     say [expr {![llength $bad] && ![llength $failed]}] $text
     if {[llength [concat {*}[lmap r $results {dict keys [xschem_tools::sweep::shown [dict get $r measures]]}]]]} { table }
 }

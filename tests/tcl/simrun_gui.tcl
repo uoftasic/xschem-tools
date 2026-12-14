@@ -122,6 +122,8 @@ if {$::env(MODE) eq "schematic"} {
         say "extracted: the raw file is loaded, its tran plot" \
             [expr {[xschem raw rawfile] eq [dict get $l raw] && [xschem raw sim_type] eq "tran"}]
         say "extracted: v(out) is in it" [expr {"v(out)" in [string tolower [xschem raw list]]}]
+        say "extracted: the .spiceinit without ngbehavior=hsa is named, with the fix, first in the notes" \
+            [string match "ngspice reads $::env(SPICE_USERINIT_DIR)/.spiceinit without*add the line*" [lindex [dict get $l notes] 0]]
     } else {
         say "extracted: a result" 0
     }

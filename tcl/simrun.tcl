@@ -8,7 +8,8 @@
 # A testbench with only schematic views is simulated with xschem's own Simulate; this refuses it. Every step runs
 # in the background (pipes and fileevents): xschem stays responsive, and its own Simulate is left as it is.
 #
-# The state procs (views, raw_file, load_plan, python_path, deck_of) are plain Tcl and run in tclsh.
+# The state procs (views, raw_file, load_plan, python_path, deck_of, init_file, init_note) are plain Tcl and run
+# in tclsh.
 
 namespace eval xschem_tools::simrun {
     variable EXTRACTED {devices rc c cc}
@@ -158,6 +159,44 @@ proc xschem_tools::simrun::collect {pipe done} {
     {*}$done $code $text
 }
 
+# The one .spiceinit ngspice reads when started in `dir`: ./.spiceinit, else $SPICE_USERINIT_DIR/.spiceinit, else
+# ~/.spiceinit (checked in ngspice 47 of the 2026.11 image: the first found is the only one read); "" for none
+proc xschem_tools::simrun::init_file {dir} {
+    set places [list $dir]
+    if {[info exists ::env(SPICE_USERINIT_DIR)] && $::env(SPICE_USERINIT_DIR) ne {}} { lappend places $::env(SPICE_USERINIT_DIR) }
+    if {[info exists ::env(HOME)]} { lappend places $::env(HOME) }
+    foreach d $places {
+        set f [file join $d .spiceinit]
+        if {[file isfile $f]} { return $f }
+    }
+    return {}
+}
+
+# sky130's models read W and nf as other simulators do only with `set ngbehavior=hsa` (in the image's
+# ~/.spiceinit; sky130A's own ngspice folder has none). Without it a transistor with nf > 1 simulates wrong, and a
+# schematic run and an extracted run (one device per finger) differ for no layout reason. One line naming the
+# file ngspice reads in the first of `dirs` that lacks the setting, and the fix; "" when every one has it or the PDK
+# is not sky130.
+proc xschem_tools::simrun::init_note {dirs} {
+    if {![info exists ::env(PDK)] || ![string match sky130* $::env(PDK)]} { return {} }
+    foreach dir [lsort -unique $dirs] {
+        set f [init_file $dir]
+        set text {}
+        if {$f ne {}} { catch {set h [open $f]; set text [read $h]; close $h} }
+        if {[regexp -line -nocase {^\s*set\s+ngbehavior\s*=\s*\S*hs} $text]} { continue }
+        set fix "add the line `set ngbehavior=hsa` to [expr {$f eq {} ? "~/.spiceinit" : $f}]"
+        set suid [expr {[info exists ::env(SPICE_USERINIT_DIR)] ? [file normalize $::env(SPICE_USERINIT_DIR)] : {}}]
+        set root [expr {[info exists ::env(PDK_ROOT)] ? [file normalize $::env(PDK_ROOT)] : {}}]
+        if {$f ne {} && $suid ne {} && $root ne {} && [file normalize [file dirname $f]] eq $suid
+            && [string match $root/* $suid] && ![string match $root/$::env(PDK)/* $suid]} {
+            set fix "SPICE_USERINIT_DIR is another PDK's folder: run `sak-pdk $::env(PDK)`"
+        }
+        return "ngspice reads [expr {$f eq {} ? "no .spiceinit" : $f}] without `set ngbehavior=hsa`, so sky130\
+            transistors with nf > 1 simulate wrong: $fix"
+    }
+    return {}
+}
+
 # -- in xschem ------------------------------------------------------------------------------------------------
 proc xschem_tools::simrun::say {ok text} { xschem_tools::layout::say $ok $text }
 
@@ -258,8 +297,17 @@ proc xschem_tools::simrun::assemble_done {what net cfg env done extract code tex
     } elseif {![file exists $deck]} {
         {*}$done 0 "klayout-tools gave no deck:\n$text" {}
     } else {
-        {*}$done 1 $deck $notes
+        {*}$done 1 $deck [with_init_note $notes [list [file dirname $net] [file dirname $deck]]]
     }
+}
+
+# `notes` with init_note's line first when there is one, also printed once per line on stderr
+proc xschem_tools::simrun::with_init_note {notes dirs} {
+    variable init_said
+    set n [init_note $dirs]
+    if {$n eq {}} { return $notes }
+    if {![info exists init_said($n)]} { set init_said($n) 1; puts stderr "xschem-tools: $n" }
+    return [linsert $notes 0 $n]
 }
 
 # The deck to run for the netlist `net` under the config dict `sim` (file `simcfg`): the netlist itself when every
@@ -269,7 +317,7 @@ proc xschem_tools::simrun::deck_text {net simcfg sim what done} {
     set views [views $sim]
     if {![llength $views]} {
         set f [open $net]; set text [read $f]; close $f
-        after 0 [list {*}$done 1 $text {}]
+        after 0 [list {*}$done 1 $text [with_init_note {} [list [file dirname $net]]]]
         return
     }
     if {[catch {python_env} env]} {

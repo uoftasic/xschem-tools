@@ -67,6 +67,28 @@ eq "compare over the sweep: the CSV" \
   "$sweepsrc; puts -nonewline [xschem_tools::compare::sweep_csv {{{tt 27°C} t 1 1.1 +10.00}} cells.inv=rc]" \
   "run,measurement,schematic,extracted (cells.inv=rc),change %
 tt 27°C,t,1,1.1,+10.00"
+# the .spiceinit check: a fake PDK_ROOT with an IHP folder, a home, a project folder
+ini=$work/ini; mkdir -p "$ini/pdks/ihp-sg13g2/libs.tech/ngspice" "$ini/pdks/sky130A/libs.tech/ngspice" "$ini/home" "$ini/proj" "$ini/empty"
+echo 'osdi x.osdi' > "$ini/pdks/ihp-sg13g2/libs.tech/ngspice/.spiceinit"
+note() {   # note <PDK> <SPICE_USERINIT_DIR> <dir>
+  printf 'source %s/tcl/simcfg.tcl\nsource %s/tcl/simrun.tcl\nputs [xschem_tools::simrun::init_note [list %s]]\n' "$here" "$here" "$3" |
+    env PDK="$1" PDK_ROOT="$ini/pdks" SPICE_USERINIT_DIR="$2" HOME="$ini/home" tclsh 2>&1
+}
+printf '* sky130\nset ngbehavior=hsa     ; nf as other simulators\n' > "$ini/home/.spiceinit"
+check "spiceinit: sky130A, the home's has ngbehavior=hsa (sak-pdk sky130A in the image): no note" \
+  "[ -z \"\$(note sky130A '$ini/pdks/sky130A/libs.tech/ngspice' '$ini/empty')\" ]"
+check "spiceinit: another PDK than sky130: no note" "[ -z \"\$(note ihp-sg13g2 '$ini/pdks/ihp-sg13g2/libs.tech/ngspice' '$ini/empty')\" ]"
+check "spiceinit: SPICE_USERINIT_DIR still IHP's (export PDK=sky130A alone): names it, says sak-pdk" \
+  "note sky130A '$ini/pdks/ihp-sg13g2/libs.tech/ngspice' '$ini/empty' | grep -qx 'ngspice reads $ini/pdks/ihp-sg13g2/libs.tech/ngspice/.spiceinit without .set ngbehavior=hsa., so sky130 transistors with nf > 1 simulate wrong: SPICE_USERINIT_DIR is another PDK.s folder: run .sak-pdk sky130A.'"
+echo '* project init' > "$ini/proj/.spiceinit"
+check "spiceinit: a .spiceinit in the run's folder wins over the home's: names it" \
+  "note sky130A '$ini/pdks/sky130A/libs.tech/ngspice' '$ini/empty $ini/proj' | grep -q 'reads $ini/proj/.spiceinit without.*add the line .set ngbehavior=hsa. to $ini/proj/.spiceinit\$'"
+printf '* set ngbehavior=hsa\n' > "$ini/home/.spiceinit"
+check "spiceinit: a commented-out setting counts as none" \
+  "note sky130A '$ini/pdks/sky130A/libs.tech/ngspice' '$ini/empty' | grep -q 'reads $ini/home/.spiceinit without'"
+rm "$ini/home/.spiceinit"
+check "spiceinit: no .spiceinit anywhere: says to add the line to ~/.spiceinit" \
+  "note sky130A '$ini/pdks/sky130A/libs.tech/ngspice' '$ini/empty' | grep -q 'reads no .spiceinit without.*to ~/.spiceinit\$'"
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"

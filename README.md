@@ -235,6 +235,10 @@ sweep (`<name>.sweep.json`, see [Sweeps](#sweeps-step)): each corner's deck is m
 and once from the assembled deck, all of them run in parallel, and the table has one row per run and
 measurement. It is saved as `<name>.compare/compare.csv` in the netlist folder, next to the decks and logs.
 
+With `PDK=sky130A`, Simulate extracted views, Sweep, Optimize and Compare check the `.spiceinit` ngspice will
+read (the run folder's, else `$SPICE_USERINIT_DIR`'s, else `~/.spiceinit`) for `set ngbehavior=hsa`, which
+sky130's models need for transistors with nf > 1. When it is missing, the run's notes name the file and the fix.
+
 ## Sweeps (.step)
 
 **Simulation > Sweep (.step)…** steps a testbench the way LTspice's `.step` does. It edits `<name>.sweep.json` next

@@ -584,6 +584,7 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | Optimize failed: "ngspice ended" or "gave no answer" | ngspice stopped on the start point, or on three candidates in a row: see `<name>.opt/<name>.<corner>.eval.log` |
 | Sweep or Simulate extracted views: "measurement failed: …" | That `meas` found nothing (the waves are loaded: check them); the other measurements are kept |
 | Optimize: Apply greyed out | None of the variables is defined by a `.param` in the testbench (section 8) |
+| Status bar or notes: "ngspice reads … without `set ngbehavior=hsa`" | sky130 only. ngspice reads one `.spiceinit`: the run folder's, else `$SPICE_USERINIT_DIR`'s, else `~/.spiceinit`. The image's `~/.spiceinit` sets `ngbehavior=hsa`, which sky130's models need for nf > 1. Without it a schematic run and its extracted run differ for no layout reason. Do what the message says: add the line to the file it names, or run `sak-pdk sky130A` when `SPICE_USERINIT_DIR` is still another PDK's folder |
 | Results gone after recreating the container | The netlist folder was `~/.xschem/simulations`: set `netlist_dir` in the project rc |
 
 ---
