@@ -131,7 +131,7 @@ schema `contract/sim-config.schema.json`). It is the source of truth; klayout-to
 
 ```json
 {
-  "version": "0.9.0",
+  "version": "0.9.1",
   "default": "schematic",
   "cells": {"inv": "schematic"},
   "layouts": {"inv": "inv.gds"},
