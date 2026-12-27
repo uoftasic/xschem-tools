@@ -43,6 +43,16 @@ done
 check "an ack for an unsaved layout (file null)" \
   "[ \"\$(tcl 'puts [lindex [xschem_tools::layout::describe Show ok {type ack found M1 missing {} layout {file null cell top}}] 1]')\" = 'Show: 1 shown in top.' ]"
 
+# the cap counts bytes, \n included (messages.md): 40,000 é are 80,000 bytes in UTF-8, though under 65,536 characters
+cat > "$work/cap.tcl" <<'TCL'
+proc done {args} { set ::got $args }
+xschem_tools::layout::request "{\"path\": \"[string repeat \u00e9 40000]\"}" done
+vwait ::got
+puts $::got
+TCL
+check "a request over the size cap in bytes, not characters, is not sent" \
+  "[ \"\$(tcl \"source $work/cap.tcl\")\" = 'bad_reply {the request is too large}' ]"
+
 port=$(free_port); mock "$port" "$work/log" --known 'M1,M5[1],x2[1]'
 tcl "set env(KT_LAYOUT_PORT) $port
      proc done {args} { set ::fin 1 }
