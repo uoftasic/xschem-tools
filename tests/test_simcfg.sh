@@ -3,8 +3,9 @@
 # testbench simulates.   tests/test_simcfg.sh   (the xschem and ngspice parts skip without them)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d); [ -n "${KEEP:-}" ] && echo "work: $work" || trap 'rm -rf "$work"' EXIT
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 tcl() { printf 'source %s/tcl/simcfg.tcl\n%s\n' "$here" "$1" | tclsh 2>&1; }
@@ -27,6 +28,35 @@ sed -i 's/"corner": "tt"/"corner": "ff"/' "$work/tb_inv.sim.json"
 check "status: stale after the config changes" \
   "[ \"\$(tcl 'puts [xschem_tools::simcfg::status $work/tb_inv.sim.json {$old}]')\" = stale ]"
 
+# control lines: a meas goes right after its own analysis (ngspice's meas works on the current plot), anything
+# else after the last analysis (contract sim-config.md, Output)
+printf '%s\n' '{"version": "0.9.0", "models": {"pdk": "sky130A", "corner": "tt"},' \
+  ' "analyses": [{"type": "op"}, {"type": "ac", "sweep": "dec", "points": 10, "start": "1", "stop": "1G"},' \
+  '  {"type": "tran", "step": "1n", "stop": "1u"}],' \
+  ' "control": ["meas ac a0 find vdb(out) at=1", "print v(out)", "MEAS TRAN t1 when v(out)=0.9", "meas dc x find v(out) at=1"]}' \
+  > "$work/order.sim.json"
+check "SIMCMD: each meas right after its analysis, other lines at the end" \
+  "[ \"\$(tcl 'puts -nonewline [join [lrange [split [xschem_tools::simcfg::simcmd $work/order.sim.json] \n] 2 end] |]')\" = \
+'save all|op|write order.raw|set appendwrite|ac dec 10 1 1G|write order.raw|meas ac a0 find vdb(out) at=1|tran 1n 1u|write order.raw|MEAS TRAN t1 when v(out)=0.9|print v(out)|meas dc x find v(out) at=1|.endc|' ]"
+
+# paths with [ ] $ and spaces: SIMMODELS is a tcleval block that xschem runs through subst, so they are escaped.
+# (Results are computed first and compared plainly: check's eval would itself trip over these names.)
+odd="$work/p [exec touch PWNED] \$HOME x"; mkdir -p "$odd"
+inc='extra [m] $x.spice'
+cp "$fix/sch/tb_inv.sim.json" "$odd/tb {1}.sim.json"
+python3 - "$odd/tb {1}.sim.json" "$inc" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["models"]["includes"] = [sys.argv[2]]; json.dump(d, open(sys.argv[1], "w"))
+PY
+got=$(cd "$odd" && tcl "set cfg [lindex [glob -dir [pwd] *.sim.json] 0]; set v [xschem_tools::simcfg::simmodels \$cfg]
+  set env(PDK_ROOT) /pdk; puts [subst [string range \$v 8 end-1]]; puts [xschem_tools::simcfg::status \$cfg \$v]")
+r=$(printf '%s\n' "$got" | grep -cxF ".include '$odd/$inc'")
+check "odd paths: the include survives xschem's subst exactly" '[ "$r" = 1 ]'
+r=$(printf '%s\n' "$got" | tail -1)
+check "odd paths: the marker names the config, so the block is current ($r)" '[ "$r" = current ]'
+r=$([ -e "$odd/PWNED" ] || [ -e PWNED ] && echo ran || echo none)
+check "odd paths: nothing in the path ran" '[ "$r" = none ]'
+
 # SIMMODELS for gf180mcuD and ihp-sg13g2 loads every device family: expanded as tcleval would, with a FET,
 # resistor, capacitor and diode, run in ngspice without any .spiceinit. The analyses' .control block comes first,
 # so IHP's pre_osdi block works wherever xschem puts SIMMODELS.
@@ -46,18 +76,18 @@ XD1 0 r dantenna l=780n w=780n'
     { echo "* $pdk"; echo ".control"; echo "op"; echo "print i(V1)"; echo ".endc"
       PDK_ROOT=${PDK_ROOT:-/foss/pdks} tcl "set env(PDK_ROOT) \$::env(PDK_ROOT)
         set v [xschem_tools::simcfg::simmodels $d/tb.sim.json]
-        puts [subst -nobackslashes -nocommands [string range \$v 8 end-1]]"
+        puts [subst [string range \$v 8 end-1]]"   ;# as xschem evaluates tcleval(...)
       echo "V1 d 0 1"; echo "V2 g 0 0.8"; echo "${dev[$pdk]}"; echo ".end"; } > "$d/t.spice"
     (cd "$d" && HOME=$d SPICE_USERINIT_DIR=$d ngspice -b t.spice > "$d/ng.log" 2>&1)
     check "$pdk: SIMMODELS loads FET, resistor, capacitor and diode models" \
       "grep -q '^i(v1) = ' '$d/ng.log' && ! grep -qi 'error' '$d/ng.log'"
   done
 else
-  echo "skip ngspice model checks (no ngspice or no ihp-sg13g2)"
+  skip "ngspice model checks (no ngspice or no ihp-sg13g2)"
 fi
 
 if ! command -v xschem >/dev/null || ! command -v ngspice >/dev/null; then
-  echo "skip xschem and ngspice parts"; exit $fail
+  skip "xschem and ngspice parts"; finish
 fi
 rc=${PDK_ROOT:-/foss/pdks}/sky130A/libs.tech/xschem/xschemrc
 probe() {   # probe <sch> <tcl>: run tcl in xschem (batch) with the schematic loaded; prints what it writes to $OUT
@@ -98,4 +128,28 @@ check "netlist: the analyses" "grep -qx 'tran 10p 20n' '$net' && grep -qx 'write
 check "ngspice writes tb_inv.raw with the op and tran plots" \
   "grep -aq 'Plotname: Operating Point' '$work/sim/tb_inv.raw' && grep -aq 'Plotname: Transient Analysis' '$work/sim/tb_inv.raw'"
 check "the measurement runs" "grep -q '^tpd_hl ' '$work/ng.log'"
-exit $fail
+
+# the same testbench in a folder named with $, braces and spaces, with an extra include named with [ ] and $:
+# apply, netlist in xschem, simulate in ngspice; no Tcl in the names runs. (Not [ ] in the folder name: xschem
+# 3.4.8RC itself runs a [command] in the folder of a schematic it opens, add-on or not.)
+odd="$work/q {b} \$HOME x"; mkdir -p "$odd"
+inc='inc [exec touch PWNED] $y.spice'
+cp "$work"/tb/inv.sch "$work"/tb/inv.sym "$work"/tb/tb_inv.sch "$odd/"
+python3 - "$work/tb/tb_inv.sim.json" "$odd/tb_inv.sim.json" "$inc" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["models"]["includes"] = [sys.argv[3]]; json.dump(d, open(sys.argv[2], "w"))
+PY
+printf '* extra include\n.param xt_odd_include=1\n' > "$odd/$inc"
+did=$(probe "$odd/tb_inv.sch" 'puts $f [join [xschem_tools::simcfg::apply] ", "]; xschem save')
+check "odd folder: apply updates both blocks ($did)" '[ "$did" = "updated SIMMODELS, updated SIMCMD" ]'
+rm -rf "$work/sim2"
+(cd "$odd" && PDK=sky130A xschem --rcfile "$rc" -q -x -r -n -o "$work/sim2" \
+   --tcl "append XSCHEM_LIBRARY_PATH :[pwd]" tb_inv.sch >/dev/null 2>&1)
+r=$(grep -cxF ".include '$odd/$inc'" "$work/sim2/tb_inv.spice" 2>/dev/null)
+check "odd folder: the netlist includes the file by its literal path" '[ "$r" = 1 ]'
+(cd "$work/sim2" && ngspice -b tb_inv.spice > "$work/ng2.log" 2>&1)
+r=$(grep -c '^tpd_hl ' "$work/ng2.log"; grep -ci 'could not find include' "$work/ng2.log")
+check "odd folder: ngspice reads the include and measures" '[ "$r" = "$(printf "1\n0")" ]'
+r=$([ -e "$odd/PWNED" ] || [ -e "$work/sim2/PWNED" ] && echo ran || echo none)
+check "odd folder: nothing in the path ran" '[ "$r" = none ]'
+finish

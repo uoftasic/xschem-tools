@@ -418,10 +418,16 @@ proc xschem_tools::opt::finished {} {
     if {[dict get $r status] eq "running"} { dict set r status stopped }
     set last [dict merge $state [dict create result_doc $r]]
     result_window
+    if {[dict get $r status] eq "failed"} {
+        fail "Optimize failed after [dict get $r evals] candidates: [dict get $r error]\nThe result shows the best\
+            candidate before that."
+        return
+    }
     set text "Optimize [dict get $r status] after [dict get $r evals] candidates: "
     append text [join [lmap {k v} [dict get $r best x] {format "%s %.4g" $k $v}] ", "]
     set missed [lmap {k ok} [dict get $r best met] {if {$ok ne "false" && $ok ne "0"} continue; set k}]
     if {[llength $missed]} { append text "; not met: [join $missed {, }]" }
+    if {[llength [dict get $state notes]]} { append text " ([join [dict get $state notes] {; }])" }
     say [expr {![llength $missed]}] $text
 }
 

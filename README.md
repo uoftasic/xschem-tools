@@ -14,11 +14,14 @@ requirements and troubleshooting. This README is the short version.
 | Hotkeys, stimulus symbols | | [Hotkeys](#hotkeys), [Stimulus symbols](#stimulus-symbols) |
 | Simulation config and its dialog | Simulation > Simulation command… | [Simulation config](#simulation-config) |
 | Post-layout views (kpex netlists) | Simulation > Simulate extracted views | [Extracted views](#extracted-views) |
+| Schematic and layout side by side | Simulation > Compare schematic and layout (… over the sweep) | [Extracted views](#extracted-views) |
 | LTspice-style `.step` sweeps | Simulation > Sweep (.step)… | [Sweeps](#sweeps-step) |
 | PVT batches (klayout-tools) | Sweep dialog > PVT batch; Simulation > Open PVT results… | [PVT batches](#pvt-batches-klayout-tools) |
 | gm/ID readout and sizing | Simulation > gm/ID of selected transistor | [gm/ID](#gmid) |
 | Optimization (PyOPUS) | Simulation > Optimize… | [Optimization](#optimization) |
-| Cross-probing with KLayout | Layout | [Cross-probing](#cross-probing-with-klayout) | The interface with klayout-tools is the contract in
+| Cross-probing with KLayout | Layout | [Cross-probing](#cross-probing-with-klayout) |
+
+The interface with klayout-tools is the contract in
 [contract/](contract/README.md), a read-only copy of klayout-tools' `docs/contracts/xschem/`.
 
 Runs in the IIC-OSIC-TOOLS container (or one laid out like it), from `/foss/designs/xschem-tools`.
@@ -52,7 +55,9 @@ copy or use a separate KLayout data folder.
 
 The launcher uses Python 3 with Tkinter. In the container, it saves named
 profiles in `/foss/designs/.xschem-tools/projects.json` so they survive recreation.
-Use `--profiles /path/to/projects.json` to select another file.
+Use `--profiles /path/to/projects.json` to select another file. If that file can't
+be read (not JSON, or not a set of profiles), the launcher moves it aside to
+`projects.json.corrupt-<time>`, says so, and starts with no saved projects.
 
 ### Manual setup
 
@@ -94,9 +99,9 @@ export KLAYOUT_TOOLS=/path/to/.tooling/klayout-tools
 * **Netlists and results go to xschem's netlist folder.** IHP's rc sets `./simulations`; sky130A and gf180mcuD
   leave xschem's default `~/.xschem/simulations`, which is lost when the container is recreated. Add
   `set netlist_dir [pwd]/simulations` to the project rc, before the hook block, to keep them.
-* **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
-  warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
-  `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
+* **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally (it prints
+  a warning on the terminal), but KLayout's Show selection in xschem keeps going to the first. Give the second
+  its own `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
 * **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
   extracted views**, **Sweep (.step)…**, **gm/ID of selected transistor**, **Open PVT results…** and
   **Optimize…**. Cross-probing also needs KLayout running with klayout-tools and the layout linked to the
@@ -153,8 +158,13 @@ The **Layout** menu talks to klayout-tools in KLayout over `127.0.0.1`, port `$K
 Replies are shown at the right end of xschem's status bar for 15 s. xschem never waits on KLayout: if it is not
 listening, the message says so at once; if it doesn't answer, the request gives up after 2 s.
 
-The other direction (KLayout's Show selection in xschem and Follow xschem selection) uses xschem's own Tcl
-server, which the add-on turns on (`xschem_listen_port`, `$KT_XSCHEM_PORT`, default 2021).
+The other direction (KLayout's Show selection in xschem and Follow xschem selection) uses xschem's Tcl server,
+which runs any Tcl command it is sent. The add-on opens it on `127.0.0.1` only (`$KT_XSCHEM_PORT`, default 2021),
+with xschem's own connection handler, so other machines can't reach it. xschem's usual way, `set
+xschem_listen_port 2021` in an rc, listens on every network interface: anyone who can reach the port can run
+commands as you. The add-on leaves it alone if an rc sets it. To have no server at all, put `set
+xschem_tools_tcl_server 0` in the project rc before the hook block (cross-probing from KLayout then stops
+working). Any program on the same machine can still connect to `127.0.0.1`.
 
 ## Stimulus symbols
 
@@ -207,9 +217,27 @@ A config can bind a cell to its layout's kpex netlist instead of its schematic: 
 5. loads the raw file into xschem (the first tran, ac or dc plot; an op-only run is annotated on the schematic).
 
 Every step runs in the background. The status bar shows progress, then the `meas` results and any klayout-tools
-note, such as an extracted netlist that is older than its layout. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
+note. If a bound cell's layout has not been extracted yet, or was changed after its last extraction, Simulate
+extracted views (and Sweep, Optimize and Compare, which assemble the same deck) asks whether to run kpex first; with Yes,
+klayout-tools extracts it (`--extract`) and the run carries on. No simulates the old netlist, or stops when
+there is none. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
 the active KLayout data folder's `salt/klayout-tools/python`, or `/foss/designs/klayout-tools/python`. A config with only schematic views
 is refused: use xschem's own **Simulate**, which this leaves untouched.
+
+**Simulation > Compare schematic and layout** runs the testbench twice, once from xschem's netlist (every cell
+from its schematic) and once from the assembled deck, and shows each `meas` result from both runs with the
+change in percent, in a table that also goes to `<name>.compare.csv` in the netlist folder. On klayout-tools'
+`ota5t` OTA in sky130A with its RC view: open-loop gain 38.76 dB before layout and 38.75 dB after, unity-gain
+frequency 16.6 MHz and 16.4 MHz (`tests/test_e2e.sh`).
+
+**Simulation > Compare schematic and layout over the sweep** does the same for every run of the testbench's
+sweep (`<name>.sweep.json`, see [Sweeps](#sweeps-step)): each corner's deck is made once from xschem's netlist
+and once from the assembled deck, all of them run in parallel, and the table has one row per run and
+measurement. It is saved as `<name>.compare/compare.csv` in the netlist folder, next to the decks and logs.
+
+With `PDK=sky130A`, Simulate extracted views, Sweep, Optimize and Compare check the `.spiceinit` ngspice will
+read (the run folder's, else `$SPICE_USERINIT_DIR`'s, else `~/.spiceinit`) for `set ngbehavior=hsa`, which
+sky130's models need for transistors with nf > 1. When it is missing, the run's notes name the file and the fix.
 
 ## Sweeps (.step)
 
@@ -269,7 +297,8 @@ Monte Carlo is not in this dialog: see [docs/integration-map.md](docs/integratio
 After an operating-point run, select a transistor and use **Simulation > gm/ID of selected transistor**
 (Ctrl+Shift+G). The add-on reads its terminal voltages from the op results, also inside a subcircuit (ports map to
 the testbench's nets), and looks them up in a gm/ID table: gm/ID and the inversion level, fT, gm/gds, VT and the
-drain current the table predicts for the device's W. **Size…** goes the other way: give gm/ID, the drain current,
+drain current the table predicts for the device's W, and a chart of fT and ID/W against gm/ID at the device's L
+and bias, with its operating point marked. **Size…** goes the other way: give gm/ID, the drain current,
 L and the bias, and it computes W, VGS and the number of fingers. **Apply** writes W, L and the fingers to the
 instance as one undo step; run the op again to check.
 
@@ -278,8 +307,10 @@ instance as one undo step; run the op again to check.
 
 Tables are pygmid techsweep files named after the device's model, `<model>.mat` (`sg13_lv_nmos.mat`), found in
 `$XT_GMID_DIR` (colon separated), the testbench's `gmid/` folder, or `/foss/examples/analog-course/gmid`, where
-IIC-OSIC-TOOLS ships IHP's (lv and hv, nmos and pmos). sky130A and gf180mcuD have none: make them once with
-`python3 -m pygmid --mode sweep --config <file>`. A table holds one device of a reference width (IHP's: 5 µm);
+IIC-OSIC-TOOLS ships IHP's (lv and hv, nmos and pmos). sky130A and gf180mcuD have none: the first readout of
+one of their transistors offers to make its table into the testbench's `gmid/` (ngspice in the background, a minute
+or two per model), or run `python3 -I python/xt_techsweep.py --pdk sky130A --out <folder>` for all of a PDK's
+models. A table holds one device of a reference width (IHP's: 5 µm);
 current per µm is the table's only for fingers of that width, so the readout warns when the device's finger width
 (W/ng) is far from it, and Size… picks fingers close to it. On IHP's tables the predicted drain current matches
 ngspice within 1% at the reference finger width; at 1 µm fingers it is 14% off.
@@ -330,4 +361,14 @@ tests/test_pvt.sh              # PVT batches: options, the contract's fixtures, 
 tests/test_opt.sh              # optimization: the file, .params, the helper on known answers, a run in xschem (SHOTS=<dir>)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
+tests/test_launcher.sh         # the project launcher, its profiles and its window under Xvfb
+tests/test_contract.sh         # the contract against klayout-tools itself: its listener, xprobe and xfollow
+tests/test_e2e.sh              # sky130A inverter and OTA end to end, against tests/e2e/golden.json
+tests/run.sh                   # all of them, with a TAP and JUnit summary
+scripts/test-in-docker.sh      # all of them in the pinned IIC-OSIC-TOOLS image, as CI runs them
 ```
+
+The scripts need the container's tools (xschem, ngspice, Xvfb, the PDKs); `scripts/test-in-docker.sh` provides
+them on any machine with Docker.
+
+[TESTING.md](TESTING.md) has the details.

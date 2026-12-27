@@ -26,7 +26,7 @@ namespace eval xschem_tools::pvt {
 # interactive sweep: the config's corner and temperature, and the supply as the netlist has it.
 proc xschem_tools::pvt::cli_args {sw sim} {
     set corners [list [dict get $sim models corner]]
-    set temps [list [dict get $sim models temperature]]
+    set temps [list [expr {[dict exists $sim models temperature] ? [dict get $sim models temperature] : 27}]]
     set supply {}
     foreach a [dict get $sw axes] {
         set vals [xschem_tools::sweep::values $a]

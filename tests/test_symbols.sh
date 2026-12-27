@@ -3,6 +3,7 @@
 #   tests/test_symbols.sh        needs xschem and ngspice (skips without them)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 lib=$here/symbols
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
@@ -16,7 +17,7 @@ for s in vpulse vsin vpwl vexp ipulse isin ipwl iexp; do
 done
 
 if ! command -v xschem >/dev/null || ! command -v ngspice >/dev/null; then
-  echo "skip netlist and simulation: xschem or ngspice missing"; exit $fail
+  skip "netlist and simulation: xschem or ngspice missing"; finish
 fi
 tb=$here/tests/stimulus/tb_stimulus.sch
 (cd "$(dirname "$tb")" && xschem -q -x -r -n -o "$work/sim" --tcl "append XSCHEM_LIBRARY_PATH :$lib" "$tb" >"$work/xs.log" 2>&1)
@@ -30,9 +31,10 @@ expect_line "V4 n4 0 dc 0.9 pulse(0 1.8 0 1n 1n 5n 10n )"
 expect_line "I5 0 n5 pulse(0 1u 0 1n 1n 5n 10n )"
 expect_line "V9 n9 0 ac 1 pulse(0 1.8 0 1n 1n 5n 10n )"
 
-# No PDK models here: an empty user-init folder keeps the container's PDK .spiceinit out (IHP's loads OSDI files
-# from $PDK_ROOT/$PDK, which fail with PDK=sky130A or gf180mcuD).
-mkdir -p "$work/init"
+# No PDK models here: a user-init folder with a .spiceinit that sets nothing keeps the container's PDK .spiceinit
+# out (IHP's loads OSDI files from $PDK_ROOT/$PDK, which fail with PDK=sky130A or gf180mcuD). ngspice falls back
+# to ~/.spiceinit when the folder has none.
+mkdir -p "$work/init"; echo '* no PDK init' > "$work/init/.spiceinit"
 (cd "$work/sim" && SPICE_USERINIT_DIR="$work/init" ngspice -b tb_stimulus.spice >"$work/ng.log" 2>&1)
 val() { awk -v k="$1" '$1==k && $2=="=" {print $3; exit}' "$work/ng.log"; }
 near() { python3 -c "import sys; a,b,t=map(float,sys.argv[1:]); sys.exit(abs(a-b)>t)" "${1:-nan}" "$2" "$3"; }
@@ -47,4 +49,4 @@ done
 (cd "$(dirname "$tb")" && xschem -q -x -r -n -o "$work/lvs" \
    --tcl "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore 1; append XSCHEM_LIBRARY_PATH :$lib" "$tb" >/dev/null 2>&1)
 check "lvs_ignore 1: no sources netlisted (instances carry no lvs_ignore of their own)" "! grep -qE '^[VI][0-9]' '$work/lvs/tb_stimulus.spice' && grep -q '^R0 ' '$work/lvs/tb_stimulus.spice'"
-exit $fail
+finish

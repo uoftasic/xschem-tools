@@ -3,6 +3,7 @@
 # Xvfb, with key events sent to the drawing window. The xschem parts skip without xschem or xvfb-run.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
@@ -21,20 +22,20 @@ check "an unknown keymap falls back to free, with a warning" \
   "tcl 'set xschem_tools_keys vim; puts [xschem_tools::keys::mode]' | grep -q 'use free, ltspice or none' "
 check "every key has a help line" \
   "[ \"\$(tcl 'set xschem_tools_keys ltspice; puts [llength [xschem_tools::keys::list_keys]]')\" = 44 ]"
-check "the ltspice keys xschem uses are exactly R C L D G A, Ctrl-E, Ctrl-Z (keys.help)" "$(cat <<'CHK'
-tcl 'foreach {k h} {Key-r r Key-c c Key-l l Key-d d Key-g g Key-a a} { }
-     set keys [dict keys [dict get $xschem_tools::keys::COMMANDS ltspice]]
-     lappend keys {*}[dict keys [dict get $xschem_tools::keys::REMAP ltspice]]
-     puts [lsort $keys]' | grep -qx 'Control-e Control-z Key-a Key-c Key-d Key-g Key-l Key-r'
-CHK
-)"
+# the keymaps against xschem's own key list: free keys are unused by xschem, ltspice keys replace used ones
+tcl 'foreach map {free ltspice} {
+       dict for {k as} [dict get $xschem_tools::keys::REMAP $map] { puts "$map remap $k $as" }
+       dict for {k cmd} [dict get $xschem_tools::keys::COMMANDS $map] { puts "$map command $k" } }' > "$work/keys.dump"
 help=/foss/tools/xschem/share/xschem/keys.help
+command -v xschem >/dev/null && help=$(dirname "$(readlink -f "$(command -v xschem)")")/../share/xschem/keys.help
 if [ -r "$help" ]; then
-  check "the free keys are not in xschem's key list" \
-    "! grep -Eq 'F[2-9]' '$help' && ! grep -Eiq \"^ctrl +'[ry]'\" '$help' && ! grep -Eiq \"^ctrl\\+shift +'[DL]'\" '$help'"
+  out=$(python3 "$here/tests/keys_help.py" "$help" "$work/keys.dump"); echo "$out"
+  printf '%s\n' "$out" | grep -q '^FAIL' && fail=1
+else
+  skip "the keymaps against xschem's keys.help: not found at $help"
 fi
 
-if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then echo "skip xschem parts"; exit $fail; fi
+if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then skip "xschem parts"; finish; fi
 proj=$work/proj; mkdir "$proj"; cp "$fix"/sch/{inv.sch,inv.sym,tb_inv.sch} "$proj/"
 cat > "$proj/xschemrc" <<'RC'
 source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
@@ -51,4 +52,4 @@ for mode in free ltspice none; do
   if [ -s "$work/out" ]; then cat "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
   else echo "FAIL xschem ($mode) gave no results"; tail -5 "$work/gui.log"; fail=1; fi
 done
-exit $fail
+finish

@@ -216,13 +216,19 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker {mode sweep}} {
     }
     lappend out "${indent}echo xt-run"
     set first 1
+    set places [xschem_tools::simcfg::control_places $sim]
+    set i 0
     foreach an [dict get $sim analyses] {
         lappend out "${indent}[xschem_tools::simcfg::analysis_line $an]"
-        if {$mode eq "opt"} { continue }
-        lappend out "${indent}write $raw"
-        if {$first} { lappend out "${indent}set appendwrite"; set first 0 }
+        if {$mode ne "opt"} {
+            lappend out "${indent}write $raw"
+            if {$first} { lappend out "${indent}set appendwrite"; set first 0 }
+        }
+        # a meas right after its analysis (contract sim-config.md, Output)
+        if {[dict exists $places $i]} { foreach l [dict get $places $i] { lappend out "${indent}$l" } }
+        incr i
     }
-    if {[dict exists $sim control]} { foreach l [dict get $sim control] { lappend out "${indent}$l" } }
+    foreach l [dict get $places end] { lappend out "${indent}$l" }
     # the plotted nodes' range in each run, for the graph's y axis (xt_ measures are not shown in the table)
     set type [plot_type $sim]
     if {$type ne {} && [dict exists $sw plot] && $mode ne "opt"} {
@@ -246,10 +252,11 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker {mode sweep}} {
     return "[join $out \n]\n"
 }
 
-# A block's text as it appears in the netlist: tcleval(...) evaluated (only $::env(PDK_ROOT) is used in it)
+# A block's text as it appears in the netlist: tcleval(...) evaluated as xschem does (subst). Only
+# $::env(PDK_ROOT) and backslash escapes (simcfg::tcl_literal) are used in it, no commands.
 proc xschem_tools::sweep::expanded {block} {
     if {[regexp {^tcleval\((.*)\)$} [string trimright $block \n] -> inner]} {
-        return [string trimright [subst -nocommands -nobackslashes $inner] \n]
+        return [string trimright [subst -nocommands $inner] \n]
     }
     return [string trimright $block \n]
 }

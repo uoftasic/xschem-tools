@@ -5,9 +5,14 @@
 # python/xt_gmid.py (pygmid), as a separate process.
 #
 # Tables: pygmid techsweep files named <model>.mat, looked for in $XT_GMID_DIR (colon separated), the testbench's
-# folder's gmid/, then /foss/examples/analog-course/gmid (IIC-OSIC-TOOLS' IHP tables).
+# folder's gmid/, then /foss/examples/analog-course/gmid (IIC-OSIC-TOOLS' IHP tables). For sky130A and gf180mcuD
+# there are none to start with: a missing one is offered to be made with python/xt_techsweep.py (ngspice, in the
+# background) into the testbench's gmid/, where every testbench in that folder finds it.
 #
-# Plain Tcl parts (to_um, fmt_um, table_dirs, find_table, bias, ask) run in tclsh.
+# The readout window has a gm/ID chart: fT and ID/W against gm/ID at the device's L, VDS and VSB, its operating
+# point marked.
+#
+# Plain Tcl parts (to_um, fmt_um, table_dirs, find_table, sweepable, bias, ask, log_ticks, plot_xy) run in tclsh.
 
 package require json
 
@@ -15,6 +20,12 @@ namespace eval xschem_tools::gmid {
     variable W .xt_gmid
     variable SUFFIX {t 1e12 g 1e9 meg 1e6 k 1e3 m 1e-3 u 1e-6 n 1e-9 p 1e-12 f 1e-15}
     variable COURSE /foss/examples/analog-course/gmid
+    # the models python/xt_techsweep.py makes tables for, per PDK (tests/test_gmid.sh checks they agree)
+    variable SWEEPABLE {
+        sky130A {nfet_01v8 pfet_01v8 nfet_01v8_lvt pfet_01v8_lvt pfet_01v8_hvt}
+        gf180mcuD {nfet_03v3 pfet_03v3 nfet_06v0 pfet_06v0}
+    }
+    variable making 0
 }
 
 # -- plain Tcl ------------------------------------------------------------------------------------------------
@@ -58,8 +69,47 @@ proc xschem_tools::gmid::find_table {model sch} {
         set f [file join $d $model.mat]
         if {[file readable $f]} { return $f }
     }
-    error "No gm/ID table $model.mat (looked in [join [table_dirs $sch] {, }]). Make one with pygmid's sweep mode\
-        (python3 -m pygmid --mode sweep --config <file>) and put it in the testbench's gmid/ folder."
+    set how "Make one with python/xt_techsweep.py (sky130A, gf180mcuD) and put it in the testbench's gmid/ folder."
+    error "No gm/ID table $model.mat (looked in [join [table_dirs $sch] {, }]). $how"
+}
+
+# The PDK python/xt_techsweep.py can make `model`'s table for, under the PDK in use ($PDK); "" when it can't
+proc xschem_tools::gmid::sweepable {model} {
+    variable SWEEPABLE
+    if {![info exists ::env(PDK)] || ![dict exists $SWEEPABLE $::env(PDK)]} { return {} }
+    expr {$model in [dict get $SWEEPABLE $::env(PDK)] ? $::env(PDK) : ""}
+}
+
+# -- the chart (plain Tcl) ------------------------------------------------------------------------------------
+# Decades from lo to hi (both > 0) as {value label} pairs, for a log axis
+proc xschem_tools::gmid::log_ticks {lo hi unit} {
+    set out {}
+    for {set e [expr {int(floor(log10($lo)))}]} {$e <= int(ceil(log10($hi)))} {incr e} {
+        set v [expr {10.0 ** $e}]
+        if {$v < $lo * 0.999 || $v > $hi * 1.001} { continue }
+        lappend out $v [fmt_si $v $unit]
+    }
+    return $out
+}
+
+proc xschem_tools::gmid::fmt_si {v unit} {
+    foreach {d p} {1e9 G 1e6 M 1e3 k 1 {} 1e-3 m 1e-6 u 1e-9 n 1e-12 p 1e-15 f} {
+        if {abs($v) >= $d * 0.999} { return "[format %g [expr {$v / $d}]]$p$unit" }
+    }
+    return "[format %g $v]$unit"
+}
+
+# Canvas coordinates of points (x linear from x0 to x1, y logarithmic from y0 to y1) in a box w by h with its top
+# left at (left, top); points outside the y range are left out
+proc xschem_tools::gmid::plot_xy {xs ys x0 x1 y0 y1 left top w h} {
+    set out {}
+    set l0 [expr {log10($y0)}]; set l1 [expr {log10($y1)}]
+    foreach x $xs y $ys {
+        if {$y < $y0 * 0.999 || $y > $y1 * 1.001} { continue }
+        lappend out [expr {$left + ($x - $x0) / double($x1 - $x0) * $w}] \
+            [expr {$top + $h - (log10($y) - $l0) / ($l1 - $l0) * $h}]
+    }
+    return $out
 }
 
 # The table's bias from the terminal voltages: magnitudes, as the tables hold them (a PMOS table has VSG, VSD,
@@ -180,7 +230,11 @@ proc xschem_tools::gmid::show {} {
     if {[catch {
         set dev [device]
         set sch [xschem get schname 0]
-        set table [find_table [dict get $dev model] $sch]
+        if {[catch {find_table [dict get $dev model] $sch} table]} {
+            set pdk [sweepable [dict get $dev model]]
+            if {$pdk ne {}} { set offer [list $pdk [dict get $dev model] $sch $table]; error offer }
+            error $table
+        }
         set raw [op_loaded]
         set v {}
         foreach p {D G S B} { lappend v [volts [dict get $dev nets $p]] }
@@ -189,6 +243,7 @@ proc xschem_tools::gmid::show {} {
             VDS [dict get $b VDS] VSB [dict get $b VSB] W [dict get $dev w] NG [dict get $dev ng] M [dict get $dev m]]]
         set info [ask [dict create op info table $table]]
     } err]} {
+        if {[info exists offer]} { offer_table {*}$offer; return }
         say 0 "gm/ID: $err"
         tk_messageBox -icon error -title "gm/ID" -parent [xschem get topwindow] -message $err
         return
@@ -196,6 +251,42 @@ proc xschem_tools::gmid::show {} {
     set last [dict create dev $dev table $table bias $b answer $a info $info raw $raw \
         where [list [xschem get current_name] [xschem get sch_path]]]
     window
+}
+
+# No table for a model xt_techsweep.py knows: offer to make it into the testbench's gmid/, in the background,
+# then show the readout
+proc xschem_tools::gmid::offer_table {pdk model sch why} {
+    variable making
+    if {$making} { say 0 "gm/ID: the $model table is being made…"; return }
+    set dir [file join [file dirname $sch] gmid]
+    set q "No gm/ID table for $model yet.\n\nMake it now? ngspice sweeps one $model ($pdk, tt, 27 °C) over L, VGS, VDS\
+        and VSB in the background, a minute or two, and saves $dir/$model.mat for every testbench in this\
+        folder."
+    if {[tk_messageBox -icon question -type yesno -title "gm/ID" -parent [xschem get topwindow] -message $q] ne "yes"} {
+        say 0 "gm/ID: $why"
+        return
+    }
+    set making 1
+    say 1 "gm/ID: making the $model table (ngspice, in the background)…"
+    set py [file join [file dirname $::xschem_tools::gmid::HELPER] xt_techsweep.py]
+    set cmd [list python3 -I $py --pdk $pdk --out $dir --models $model]
+    # a coarse grid, for the tests
+    if {[info exists ::env(XT_TECHSWEEP_QUICK)] && $::env(XT_TECHSWEEP_QUICK) ne {}} { lappend cmd --quick }
+    xschem_tools::simrun::spawn [file dirname $sch] {} $cmd [namespace code [list table_made $model]]
+}
+
+proc xschem_tools::gmid::table_made {model code text} {
+    variable making 0
+    set line [lsearch -inline -glob [lreverse [split [string trim $text] \n]] "\{*"]
+    if {$code != 0 || $line eq {} || [catch {json::json2dict $line} a] || [dict exists $a error]} {
+        set why [expr {[info exists a] && [dict exists $a error] ? [dict get $a error] : [string trim $text]}]
+        say 0 "gm/ID: the $model table was not made"
+        tk_messageBox -icon error -title "gm/ID" -parent [xschem get topwindow] \
+            -message "The $model table was not made:\n$why"
+        return
+    }
+    say 1 "gm/ID: made [dict get $a file] in [dict get $a seconds] s"
+    show
 }
 
 proc xschem_tools::gmid::window {} {
@@ -246,6 +337,13 @@ proc xschem_tools::gmid::window {} {
     }
     ttk::label $W.f.src -text $src -foreground gray40
     grid $W.f.src -columnspan 2 -sticky w -pady {6 0}
+    if {![catch {ask [dict create op curve table [dict get $last table] L [dict get $dev l] VDS [dict get $b VDS] \
+            VSB [dict get $b VSB]]} c] && [llength [dict get $c gm_id]] > 1} {
+        dict set last curve $c
+        chart $W.f.chart $c [dict get $a gm_id] [dict get $a ft] [dict get $a id_w] \
+            "L [format %.4g [dict get $dev l]] um, [lindex $p 1] [format %.3g [dict get $b VDS]] V, [lindex $p 2] [format %.3g [dict get $b VSB]] V"
+        grid $W.f.chart -columnspan 2 -sticky w -pady {8 0}
+    }
     ttk::frame $W.f.b
     ttk::button $W.f.b.size -text "Size…" -command [namespace code size_dialog]
     ttk::button $W.f.b.close -text Close -command [list destroy $W]
@@ -253,6 +351,49 @@ proc xschem_tools::gmid::window {} {
     grid $W.f.b -columnspan 2 -sticky e -pady {10 0}
     bind $W <Escape> [list destroy $W]
     say 1 "gm/ID of [dict get $dev name]: [format %.3g [dict get $a gm_id]] /V, fT [fmt_hz [dict get $a ft]]"
+}
+
+# The gm/ID chart: fT and ID/W against gm/ID (the table at the device's L, VDS, VSB), the operating point in red
+proc xschem_tools::gmid::chart {c curve gmid ft idw where} {
+    set pw 240; set ph 150; set lm 52; set tm 22; set gap 70
+    canvas $c -width [expr {2 * ($lm + $pw) + $gap - $lm + 10}] -height [expr {$tm + $ph + 50}] -background white \
+        -highlightthickness 0
+    set xs [dict get $curve gm_id]
+    set x0 0
+    set x1 [expr {max(5, int(ceil(max([::tcl::mathfunc::max {*}$xs], $gmid) / 5.0)) * 5)}]
+    set left $lm
+    foreach key {ft id_w} title {"fT" "ID/W"} unit {Hz A/um} op [list $ft $idw] {
+        set ys [dict get $curve $key]
+        set top [::tcl::mathfunc::max {*}$ys]
+        # four decades below the highest value: deeper subthreshold is off the chart
+        set hi [expr {10.0 ** ceil(log10($top))}]
+        set lo [expr {$hi / 1e4}]
+        $c create rectangle $left $tm [expr {$left + $pw}] [expr {$tm + $ph}] -outline gray50
+        $c create text [expr {$left + $pw / 2}] [expr {$tm - 10}] -text "$title ($unit) vs gm/ID" -font TkSmallCaptionFont
+        foreach {v label} [log_ticks $lo $hi {}] {
+            lassign [plot_xy [list $x0] [list $v] $x0 $x1 $lo $hi $left $tm $pw $ph] - y
+            $c create line $left $y [expr {$left + $pw}] $y -fill gray88
+            $c create text [expr {$left - 4}] $y -text $label -anchor e -font TkSmallCaptionFont
+        }
+        for {set x $x0} {$x <= $x1} {incr x 5} {
+            lassign [plot_xy [list $x] [list $lo] $x0 $x1 $lo $hi $left $tm $pw $ph] px -
+            $c create text $px [expr {$tm + $ph + 10}] -text $x -font TkSmallCaptionFont
+        }
+        $c create text [expr {$left + $pw / 2}] [expr {$tm + $ph + 24}] -text "gm/ID (1/V)" -font TkSmallCaptionFont
+        set pts [plot_xy $xs $ys $x0 $x1 $lo $hi $left $tm $pw $ph]
+        if {[llength $pts] >= 4} { $c create line {*}$pts -fill navy -width 2 -tags curve_$key }
+        if {$op ne {} && $op ne "null"} {
+            set pt [plot_xy [list $gmid] [list $op] $x0 $x1 $lo $hi $left $tm $pw $ph]
+            if {[llength $pt] == 2} {
+                lassign $pt px py
+                $c create oval [expr {$px - 4}] [expr {$py - 4}] [expr {$px + 4}] [expr {$py + 4}] -fill red \
+                    -outline red -tags op_$key
+            }
+        }
+        incr left [expr {$pw + $gap}]
+    }
+    $c create text 4 [expr {$tm + $ph + 48}] -anchor sw -font TkSmallCaptionFont -fill gray40 \
+        -text "The table at $where; red: the operating point"
 }
 
 proc xschem_tools::gmid::fmt_hz {f} {

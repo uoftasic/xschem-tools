@@ -62,7 +62,8 @@ What can go wrong here:
   rc.
 
 **Check it loaded:** a **Layout** menu, and in **Simulation**: Simulation command…, Simulate extracted views,
-Sweep (.step)…, gm/ID of selected transistor, Open PVT results…, Optimize….
+Sweep (.step)…, gm/ID of selected transistor, Open PVT results…, Optimize…, Compare schematic and layout,
+Compare schematic and layout over the sweep.
 
 **Where netlists go.** Everything that netlists (sweeps, PVT, optimization, extracted views) uses xschem's netlist
 folder, as xschem's own Simulate does. IHP's xschemrc sets it to `./simulations` in the project; sky130A and
@@ -146,8 +147,10 @@ schema `contract/sim-config.schema.json`). It is the source of truth; klayout-to
 
 * `analyses`: op, tran, ac, dc, noise, in the order they run.
 * `models`: the PDK, the corner (`tt ss ff sf fs`, mapped onto each PDK's library sections) and the temperature.
-* `control`: extra `.control` lines after the analyses: `meas`, `print`, `let`. **Sweeps, PVT batches and the
-  optimizer read their measurements from `meas` lines here.**
+* `control`: extra `.control` lines: `meas`, `print`, `let`. **Sweeps, PVT batches and the optimizer read their
+  measurements from `meas` lines here.** A `meas ac`, `meas dc`, `meas tran` or `meas sp` line is placed right
+  after the first analysis of its type (ngspice measures on the plot it made last); the other lines go after
+  the last analysis.
 * `cells`, `instances`, `default`, `layouts`: which netlist each cell is simulated from (section 4).
 
 ### The blocks it writes
@@ -158,10 +161,17 @@ schema `contract/sim-config.schema.json`). It is the source of truth; klayout-to
   and one `.lib` per device family), and `.temp`. PDK paths go through `tcleval($::env(PDK_ROOT)…)`, so no path is
   fixed in the schematic.
 * **SIMCMD**: the `.control` block: `save all`, then each analysis followed by `write <name>.raw` (with
-  `set appendwrite` after the first), so all analyses land in one raw file; then the control lines.
+  `set appendwrite` after the first), so all analyses land in one raw file, and by the `meas` lines of its type;
+  then the other control lines.
 
 Both start with `* kt-sim-config <file> sha256=<hash of the config>`: a block older than its config is noticed,
 and every run below offers to regenerate stale blocks before netlisting.
+
+xschem runs a `tcleval(…)` block through Tcl's `subst`, so the paths SIMMODELS holds (`includes`, the config's
+name) are written with `[`, `]`, `$` and `\` escaped: a folder or file named with them is read as it is, and
+nothing in a name runs. A name with unbalanced braces is refused (xschem can't take it in a `tcleval`). xschem
+3.4.8RC itself runs a `[command]` in the name of the folder a schematic is opened from, add-on or not: avoid
+brackets in folder names.
 
 ### The dialog
 
@@ -201,11 +211,54 @@ come from KLayout (**Verify > Extract parasitics**) and live in `inv.gds.kt/pex/
 5. loads the raw file: the first tran, ac or dc plot into xschem's waves, or annotates an op-only run on the
    schematic.
 
-All in the background; the status bar shows the steps, then the `meas` results and klayout-tools' notes.
-klayout-tools is found in `$KLAYOUT_TOOLS/python`, `~/.klayout/salt/klayout-tools/python` or
+All in the background; the status bar shows the steps, then the `meas` results and klayout-tools' notes. A
+`meas` that fails (ngspice prints `Error: measure …` and goes on) is named in red on the status bar; the raw
+file is loaded all the same, to see why. Only ngspice failing (a non-zero exit, or no raw file) stops the run.
+klayout-tools is found in `$KLAYOUT_TOOLS/python`, the KLayout data folder's `salt/klayout-tools/python`
+(`$KLAYOUT_HOME`, else `~/.klayout`) or
 `/foss/designs/klayout-tools/python`. A config with only schematic views is refused: that is xschem's Simulate.
 
 The same bindings apply to sweeps, PVT batches and optimization: each assembles the deck the same way first.
+
+### Extracting from xschem
+
+When klayout-tools can't assemble the deck because a bound view's kpex netlist doesn't exist (`inv: no rc
+netlist (…); extract it …`), or assembles it with the note that the netlist is older than its layout,
+Simulate extracted views, Sweep, Optimize and Compare ask (a PVT batch doesn't: klayout-tools runs it on its own):
+
+* **Yes**: klayout-tools runs again with `--extract`, which runs kpex on every bound view that is missing or
+  stale (against the cell's schematic, as **Verify > Extract parasitics** does in KLayout), then assembles the
+  deck. The status bar says "extracting with kpex"; xschem stays usable while it runs.
+* **No**: a stale netlist is simulated as it is (the note stays on the status bar); a missing one stops the run
+  with klayout-tools' message.
+
+These are the error and note klayout-tools prints; contract/sim-config.md (Netlist source) fixes their wording.
+
+### Comparing schematic and layout
+
+**Simulation > Compare schematic and layout** answers "what did the layout cost?" in one step. With the same
+config as Simulate extracted views, it:
+
+1. offers to regenerate stale blocks and netlists the testbench, as above;
+2. runs `ngspice -b` on xschem's netlist in the netlist folder: every cell from its schematic, the run xschem's
+   Simulate would do (output in `<name>.compare.log`);
+3. has klayout-tools assemble the deck (extracting first if needed, as above) and runs it in `<netlist>.kt/`;
+4. shows a table with one row per `meas` result: schematic, extracted (with the bindings in the heading) and
+   the change in percent of the schematic value. Click a heading to sort. The table is also saved as
+   `<name>.compare.csv` in the netlist folder.
+
+A measurement that only one run has shows "—" in the other. A failed `meas` is named on the status bar, as in
+Simulate extracted views. The raw files are the ones Simulate and Simulate extracted views write, so either
+run's waves can be opened afterwards.
+
+**Simulation > Compare schematic and layout over the sweep** asks the same question for every run of the
+testbench's sweep (`<name>.sweep.json`, set up in Sweep (.step)…; section 5). It makes the sweep's decks twice,
+as Sweep makes them: once from xschem's netlist and once from klayout-tools' assembled deck (extracting first if
+needed). All of them go into `<name>.compare/` in the netlist folder (`<name>.sch.<corner>.spice` and
+`<name>.ext.<corner>.spice`, each with its `.raw` and `.log`) and run in parallel, one ngspice per deck. The
+table has a Run column, labelled as in the sweep's own table ("ss 85°C VDD=1.62"), and one row per run and
+measurement. It is saved as `<name>.compare/compare.csv`. A corner whose ngspice run failed on one side is named
+on the status bar and leaves that side empty.
 
 ---
 
@@ -331,6 +384,9 @@ and use **Simulation > gm/ID of selected transistor** (Ctrl+Shift+G). It works i
   `sg13_lv_nmos`, `sg13_lv_pmos`, `sg13_hv_nmos`, `sg13_hv_pmos`, from IIC-OSIC-TOOLS' analog course).
 * **Shown:** gm/ID and the inversion level (weak ≥ 20/V, moderate ≥ 10/V, else strong), fT (gm/Cgg/2π), gm/gds,
   VT, the drain current the table predicts for W × m, the table's corner and temperature.
+* **Chart:** fT and ID/W (log scale) against gm/ID, from the table at the device's L, VDS and VSB over the
+  table's VGS range, with the operating point in red. It shows what moving along gm/ID trades: speed against
+  current per µm. Points more than four decades below the highest value are off the chart.
 
 A table holds one device of a reference width (IHP's: 5 µm). Current per µm depends on the finger width (W/ng),
 so the predicted current is the table's only near that width: on IHP's tables it matches ngspice within 1% at
@@ -350,9 +406,27 @@ next Compute; Apply refuses if you have moved to another schematic.
 
 ### Tables for sky130A and gf180mcuD
 
-None ship with the PDKs. Make them once with pygmid's sweep mode (`python3 -m pygmid --mode sweep --config
-<file>`, a techsweep config naming the PDK's models and ranges), and put `<model>.mat` in the testbench's `gmid/`
-folder or a folder in `$XT_GMID_DIR`.
+None ship with the PDKs, and pygmid's own sweep mode drives Spectre only. `python/xt_techsweep.py` makes them with
+ngspice. When the readout finds no table for a model it knows, it asks whether to make it, into
+`<testbench folder>/gmid/<model>.mat`, where every testbench in that folder finds it. The sweep runs in the
+background (80 to 130 s for a sky130A model and 40 s for a gf180mcuD 3.3 V one, measured on a machine busy with
+other jobs) and the readout opens when it is done. From a shell, for all of a PDK's models:
+
+```sh
+python3 -I $XSCHEM_TOOLS/python/xt_techsweep.py --pdk sky130A --out gmid        # or --pdk gf180mcuD
+python3 -I $XSCHEM_TOOLS/python/xt_techsweep.py --pdk sky130A --out gmid --models nfet_01v8,pfet_01v8
+```
+
+| PDK | Models | L (µm) | VGS, VDS | VSB |
+|---|---|---|---|---|
+| sky130A | nfet_01v8, pfet_01v8, nfet_01v8_lvt, pfet_01v8_lvt, pfet_01v8_hvt | 0.15 to 10, 14 values | 0 to 1.8 V, 25 mV | 0, 0.3, 0.6, 0.9 V |
+| gf180mcuD | nfet_03v3, pfet_03v3 | 0.28 to 10, 11 values | 0 to 3.3 V, 50 mV | 0, 0.5, 1, 1.5 V |
+| gf180mcuD | nfet_06v0, pfet_06v0 | 0.5 to 10, 10 values | 0 to 6 V, 50 mV | 0, 1, 2, 3 V |
+
+Each table is one device of W = 5 µm in one finger, tt, 27 °C, swept with a 2-D dc sweep (VDS inside VGS) for
+each L and VSB, the device's operating-point values saved at every point. ngspice runs in a folder of its own whose
+`.spiceinit` sets `ngbehavior=hsa`. `tests/test_gmid.sh` checks ID and gm/ID from each PDK's nmos and pmos table
+against ngspice's `op` of the same device (within 0.5%).
 
 The lookups run in `python/xt_gmid.py` (pygmid, numpy), one process per request (about a second).
 
@@ -455,8 +529,13 @@ newline-delimited JSON ([contract/messages.md](../contract/messages.md)):
 
 Replies show at the right end of the status bar for 15 s. xschem never waits: no listener is reported at once,
 no answer after 2 s. The other direction (KLayout's Show selection in xschem, Follow xschem selection) uses
-xschem's own Tcl server, which the add-on turns on (`xschem_listen_port`, `$KT_XSCHEM_PORT`, default 2021). Only
-the first xschem gets the port; give a second one its own `KT_XSCHEM_PORT` (and a KLayout with the same value).
+xschem's Tcl server, which runs any Tcl it is sent. `tcl/xschem_tools.tcl` opens it on `127.0.0.1` only
+(`socket -server xschem_server -myaddr 127.0.0.1`, `$KT_XSCHEM_PORT`, default 2021), so the protocol and answers
+are xschem's but other machines can't connect. It does not set `xschem_listen_port`: with that, xschem's own
+server listens on every interface. If an rc sets `xschem_listen_port` anyway, the add-on opens nothing and
+xschem's server runs as before; `set xschem_tools_tcl_server 0` before the hook block turns the server off.
+Only the first xschem gets the port (a second prints a warning); give a second one its own `KT_XSCHEM_PORT` (and
+a KLayout with the same value).
 
 ---
 
@@ -472,6 +551,7 @@ Next to the testbench (`<name>.sch`):
 | SIMCMD, SIMMODELS blocks in `<name>.sch` | apply / dialog OK | The control block and model lines |
 | a graph (rect, `xt_sweep=1`) in `<name>.sch` | Sweep, PVT | The sweep graph |
 | `.param` lines in `<name>.sch` | Optimize > Apply | The best values |
+| `gmid/<model>.mat` | gm/ID readout, Yes to making a table | A sky130A or gf180mcuD gm/ID table, shared by the folder's testbenches |
 
 In xschem's netlist folder (section 1):
 
@@ -479,11 +559,13 @@ In xschem's netlist folder (section 1):
 |---|---|
 | `<name>.spice`, `<name>.raw` | xschem's netlist, the plain run's raw file |
 | `<name>.spice.kt/` | klayout-tools' assembled deck (extracted views), `<deck>.log` |
+| `<name>.compare.csv`, `<name>.compare.log` | Compare schematic and layout: the table, the schematic run's ngspice output |
+| `<name>.compare/` | Compare over the sweep: `<name>.sch.<corner>.*` and `<name>.ext.<corner>.*` (`.spice`, `.raw`, `.log`); `compare.csv` |
 | `<name>.sweep/` | `<name>.<corner>.spice`, `.raw` (one dataset per run), `.log`; `measures.csv` |
 | `<name>.spice.kt/pvt/` | PVT batch: one deck, raw file, log and run record per condition; `results.json` |
 | `<name>.opt/` | `job.json`, `<name>.<corner>.spice` and `.base.spice`, `.eval.log` (last candidate), `result.json` |
 
-Each run replaces its own folder (`.sweep/`, `.opt/`); a PVT batch keeps its folder to resume.
+Each run replaces its own folder (`.sweep/`, `.compare/`, `.opt/`); a PVT batch keeps its folder to resume.
 
 ---
 
@@ -517,10 +599,14 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | "This klayout-tools has no PVT batch command" | klayout-tools older than contract 0.8.0: update it |
 | PVT: "didn't run (exit 2)" | klayout-tools' message follows: often a netlist without the PDK's `.lib` line (regenerate SIMMODELS) or a supply source that isn't in the netlist |
 | gm/ID: "No operating point" | Run the testbench with an op analysis first; the raw file is `<netlist folder>/<raw name>` |
-| gm/ID: "No gm/ID table <model>.mat" | No table for that device (sky130A, gf180mcuD): make one with pygmid (section 7) |
+| gm/ID: "No gm/ID table <model>.mat" | No table for that device: for sky130A and gf180mcuD the readout offers to make it (section 7), so check `PDK` is set; other models need a table made elsewhere |
 | gm/ID: "outside the table" | The bias or L is outside the table's sweep (IHP: VGS, VDS 0–1.5 V, L 0.13–10 µm) |
 | Optimize: every candidate costs 1e6 | A goal's measurement is missing in some run: check the `meas` line in the config and `<name>.opt/<name>.<corner>.eval.log` |
+| Optimize failed: "ngspice crashed (signal 11) … needs an X display" | `ngspice -p` crashes without a display in IIC-OSIC-TOOLS 2026.11; xschem's GUI has one, a script needs `xvfb-run` |
+| Optimize failed: "ngspice ended" or "gave no answer" | ngspice stopped on the start point, or on three candidates in a row: see `<name>.opt/<name>.<corner>.eval.log` |
+| Sweep or Simulate extracted views: "measurement failed: …" | That `meas` found nothing (the waves are loaded: check them); the other measurements are kept |
 | Optimize: Apply greyed out | None of the variables is defined by a `.param` in the testbench (section 8) |
+| Status bar or notes: "ngspice reads … without `set ngbehavior=hsa`" | sky130 only. ngspice reads one `.spiceinit`: the run folder's, else `$SPICE_USERINIT_DIR`'s, else `~/.spiceinit`. The image's `~/.spiceinit` sets `ngbehavior=hsa`, which sky130's models need for nf > 1. Without it a schematic run and its extracted run differ for no layout reason. Do what the message says: add the line to the file it names, or run `sak-pdk sky130A` when `SPICE_USERINIT_DIR` is still another PDK's folder |
 | Results gone after recreating the container | The netlist folder was `~/.xschem/simulations`: set `netlist_dir` in the project rc |
 
 ---
@@ -541,6 +627,7 @@ A missing piece is reported when its menu entry is used; the rest keeps working.
 | `tcl/pvt.tcl` | PVT batches and results |
 | `tcl/gmid.tcl`, `python/xt_gmid.py` | gm/ID |
 | `tcl/opt.tcl`, `python/xt_opt.py` | Optimization |
+| `tcl/compare.tcl` | Compare schematic and layout, once and over the sweep |
 | `symbols/xschem_tools/` | Stimulus symbols |
 | `scripts/hook-xschemrc.sh`, `scripts/check-contract.sh` | Hooking an rc; comparing `contract/` with klayout-tools |
 | `contract/` | Read-only copy of klayout-tools' `docs/contracts/xschem/` |
@@ -592,4 +679,5 @@ tests/test_opt.sh              # optimization: file, .params, the helper on know
 ```
 
 `KEEP=1` keeps a test's work folder; `SHOTS=<dir>` saves the screenshots used in these docs. The xschem parts
-skip, with a note, when xschem, Xvfb, ngspice, klayout-tools, pygmid or PyOPUS is missing.
+skip, with a note, when xschem, Xvfb, ngspice, klayout-tools, pygmid or PyOPUS is missing, and the test then
+exits 77 instead of 0. [TESTING.md](../TESTING.md) covers running everything in the pinned container.

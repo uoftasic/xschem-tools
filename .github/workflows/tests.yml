@@ -1,0 +1,51 @@
+# The whole test suite in the pinned IIC-OSIC-TOOLS image, through the same entry point as on a laptop
+# (scripts/test-in-docker.sh; TESTING.md). The image is about 12 GB unpacked: the runner's preinstalled SDKs are
+# removed first to make room.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      kt_ref:
+        description: klayout-tools commit to test against (default the one scripts/test-in-docker.sh pins)
+        required: false
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Make room for the image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/local/.ghcup /usr/share/swift
+          sudo docker image prune -af
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Run the suite in IIC-OSIC-TOOLS 2026.11
+        env:
+          KT_REF: ${{ inputs.kt_ref }}
+          OUT: ${{ github.workspace }}/tests/out
+        run: |
+          [ -n "$KT_REF" ] || unset KT_REF
+          scripts/test-in-docker.sh
+      - name: Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: tests/out
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### Test results'
+            echo '```'
+            grep -c '^ok ' tests/out/results.tap | sed 's/$/ checks passed/' || true
+            grep '^not ok' tests/out/results.tap || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

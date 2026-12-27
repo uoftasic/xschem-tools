@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from xml.etree import ElementTree
@@ -58,12 +59,28 @@ def load_profiles(path):
             profiles = json.load(file)
     except FileNotFoundError:
         return {}
+    except UnicodeDecodeError as error:
+        raise ValueError(f"Invalid project profiles in {path}: {error}") from error
     if not isinstance(profiles, dict) or any(
         not isinstance(fields, dict) or any(not isinstance(value, str) for value in fields.values())
         for fields in profiles.values()
     ):
         raise ValueError(f"Invalid project profiles in {path}")
     return profiles
+
+
+def recover_profiles(path):
+    """The saved profiles, and a warning or None. A file that can't be read as profiles (not JSON, the wrong
+    shape) is moved aside to <name>.corrupt-<time> and the launcher starts with none, instead of not starting."""
+    try:
+        return load_profiles(path), None
+    except ValueError as error:
+        backup = path.with_name(f"{path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}")
+        while backup.exists():
+            backup = backup.with_name(backup.name + "-1")
+        path.replace(backup)
+        return {}, (f"The saved projects could not be read ({error}).\n\n"
+                    f"The file was moved to\n{backup}\nand the launcher starts with no saved projects.")
 
 
 def save_profiles(path, profiles):
@@ -317,7 +334,7 @@ class Launcher:
     def __init__(self, window, profile_file):
         self.window = window
         self.profile_file = profile_file
-        self.profiles = load_profiles(profile_file)
+        self.profiles, warning = recover_profiles(profile_file)
         self.fields = {key: tk.StringVar(value=value) for key, value in DEFAULTS.items()}
         self.selected = tk.StringVar()
         self.status = tk.StringVar()
@@ -393,6 +410,9 @@ class Launcher:
         else:
             self.new_project()
         window.after(500, self.check_processes)
+        if warning:
+            self.status.set("The saved projects could not be read; starting with none.")
+            window.after_idle(lambda: messagebox.showwarning("Project Launcher", warning, parent=window))
 
     def add_field(self, parent, row, label, key, browse=None):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))

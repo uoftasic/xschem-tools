@@ -5,6 +5,7 @@
 #   (the ngspice and xschem parts skip without them)
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d); [ -n "${KEEP:-}" ] && echo "work: $work" || trap 'rm -rf "$work"' EXIT
 fail=0
@@ -46,6 +47,9 @@ eq "plan: one deck per corner, runs in loop order" \
   "{tt {{temperature -40 VDD 1.62} {temperature -40 VDD 1.98} {temperature 125 VDD 1.62} {temperature 125 VDD 1.98}}} {ss {{temperature -40 VDD 1.62} {temperature -40 VDD 1.98} {temperature 125 VDD 1.62} {temperature 125 VDD 1.98}}}"
 eq "plan: without a corner axis, the config's corner" \
   "puts [xschem_tools::sweep::plan {axes {{type temperature values {27}}}} {models {corner ff}}]" "{ff {{temperature 27}}}"
+check "loop: each meas right after its own analysis, inside the loop" \
+  "[ \"\$(tcl 'puts [join [lmap l [split [xschem_tools::sweep::loop_block {axes {{type temperature values {0 50}}}} {analyses {{type ac sweep dec points 10 start 1 stop 1G} {type tran step 1n stop 1u}} control {{meas ac a0 find vdb(out) at=1} {meas tran t1 when v(out)=0.9}}} r.raw M] \n] {string trim \$l}] |]')\" = \
+'M|.control|save all|foreach xt_0 0 50|reset|option temp = \$xt_0|echo xt-run|ac dec 10 1 1G|write r.raw|set appendwrite|meas ac a0 find vdb(out) at=1|tran 1n 1u|write r.raw|meas tran t1 when v(out)=0.9|end|.endc|' ]"
 eq "measures: per xt-run marker, failed ones missing" \
   "puts [xschem_tools::sweep::measures \"xt-run\na = 1e-3 targ=2\nxt-run\nError: meas failed\nxt-run\na = 2.5\nb = -1\"]" \
   "0 {a 1e-3} 1 {} 2 {a 2.5 b -1}"
@@ -113,7 +117,7 @@ PY"
 fi
 
 for t in xschem xvfb-run ngspice; do
-  command -v $t >/dev/null || { echo "skip xschem parts: no $t"; exit $fail; }
+  command -v $t >/dev/null || { skip "xschem parts: no $t"; finish; }
 done
 proj=$work/proj; mkdir "$proj"
 cp "$fix"/sch/inv.sch "$fix"/sch/inv.sym "$fix"/sch/tb_inv.sch "$fix"/sch/tb_inv.sim.json "$proj/"
@@ -136,9 +140,9 @@ XM2 out in vdd vdd sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1
 C1 out vss 50f
 .ends
 EOF
-else echo "skip the post-layout part: klayout-tools not found"; fi
+else skip "the post-layout part: klayout-tools not found"; fi
 (cd "$proj" && OUT=$work/out timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" \
    xschem -q --command "source $here/tests/tcl/sweep_gui.tcl" tb_inv.sch >"$work/gui.log" 2>&1)
 if [ -s "$work/out" ]; then cat "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
 else echo "FAIL xschem gave no results"; tail -5 "$work/gui.log"; fail=1; fi
-exit $fail
+finish

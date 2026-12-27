@@ -5,6 +5,7 @@
 # the add-on loaded. The xschem parts skip without xschem or xvfb-run.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/tests/lib.sh"
 fix=$here/contract/fixtures
 work=$(mktemp -d)
 pids=()
@@ -56,7 +57,7 @@ check "the requests' version is the vendored contract's" \
   "logq '$work/log' 'all(e[\"message\"][\"version\"] == open(\"$here/contract/VERSION\").read().strip() for e in entries)'"
 check "each request has its own id" "logq '$work/log' 'len({e[\"message\"][\"id\"] for e in entries}) == 4'"
 
-if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then echo "skip xschem parts"; exit $fail; fi
+if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then skip "xschem parts"; finish; fi
 # -- in xschem ---------------------------------------------------------------------------------------------
 proj=$work/proj; mkdir "$proj"
 cp "$fix"/sch/inv.sch "$fix"/sch/inv.sym "$here/tests/probe/top.sch" "$proj/"
@@ -70,7 +71,8 @@ dead=$(free_port)
    xvfb-run -a -s "-screen 0 1600x1000x24" xschem -q \
    --command "if {[catch {source $here/tests/tcl/layout_gui.tcl} e]} {puts \$out \"FAIL script: \$e\"; close \$out; exit}" \
    top.sch >"$work/gui.log" 2>&1)
-grep -v '^SENT' "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
+if [ -s "$work/out" ]; then grep -v '^SENT' "$work/out"; grep -q '^FAIL' "$work/out" && fail=1
+else echo "FAIL xschem gave no results"; tail -5 "$work/gui.log"; fail=1; fi
 top=$(cd "$proj" && pwd -P)/top.sch
 check "xschem's requests pass the schema" "logq '$work/glog' 'entries and all(e[\"valid\"] for e in entries)'"
 check "show at the top: M1, both bits of M5 and x2, no label or pin" \
@@ -104,5 +106,29 @@ check "xschem listens on KT_XSCHEM_PORT: select instance M1 answers 1" "[ \"\$(a
 poll='set o [xschem get sch_path]; append o "\n#h\t" [xschem list_hilights ,]; foreach i [xschem selected_set] {append o "\n" $i "\t" [xschem getprop instance $i lab]}; set o'
 check "Follow xschem selection's query answers as before (path, #h line, M1)" \
   "ask \"\$poll\" | python3 -c 'import sys; l = sys.stdin.read().split(\"\\n\"); sys.exit(not (l[0] == \".\" and l[1].startswith(\"#h\\t\") and l[2] == \"M1\\t\"))'"
+# the server listens on 127.0.0.1 only (xschem's own server, set by xschem_listen_port, takes every interface)
+listen_addrs() {   # local addresses listening on TCP port $1, from /proc/net/tcp and tcp6
+  python3 - "$1" <<'PY'
+import sys
+port = "%04X" % int(sys.argv[1])
+for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        lines = open(f).read().splitlines()[1:]
+    except OSError:
+        continue
+    for line in lines:
+        local, state = line.split()[1], line.split()[3]
+        if state == "0A" and local.endswith(":" + port):
+            print(local.split(":")[0])
+PY
+}
+check "the Tcl server listens on 127.0.0.1 only ($(listen_addrs "$xport" | tr '\n' ' '))" \
+  "[ \"\$(listen_addrs $xport)\" = 0100007F ]"
+other=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -v -e '^127\.' -e ':' -e '^$' | head -1)
+if [ -n "$other" ]; then
+  check "the Tcl server refuses connections on $other" "! python3 -c 'import socket, sys; socket.create_connection((\"$other\", $xport), timeout=2)' 2>/dev/null"
+else
+  skip "the non-loopback connection check: this machine has no other IPv4 address"
+fi
 check "the add-on prints nothing into server answers" "[ \"\$(ask 'xschem unselect_all; xschem select instance {M5[1:0]}')\" = 1 ]"
-exit $fail
+finish
