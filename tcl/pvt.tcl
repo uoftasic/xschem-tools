@@ -161,12 +161,29 @@ proc xschem_tools::pvt::run {} {
     if {![xschem_tools::simrun::blocks_current $simcfg "PVT batch"]} { return }
     if {[catch {xschem_tools::simrun::netlist $sch} net]} { fail $net; return }
     set busy 1
+    set where [list [xschem get current_name] [xschem get sch_path]]
+    set views [xschem_tools::simrun::views $sim]
+    if {![llength $views]} { batch $net $simcfg $env $args $sw $sim $where; return }
+    # klayout-tools' batch drops the note about a stale extracted netlist and only fails on a missing one, so
+    # assemble the deck first, as Sweep does: that offers to extract with kpex (contract sim-config.md)
+    say 1 "PVT batch: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
+    xschem_tools::simrun::assemble "PVT batch" $net $simcfg $env \
+        [namespace code [list assembled $net $simcfg $env $args $sw $sim $where]]
+}
+
+proc xschem_tools::pvt::assembled {net simcfg env opts sw sim where ok deck notes} {
+    variable busy
+    if {!$ok} { set busy 0; fail "PVT batch: $deck"; return }
+    batch $net $simcfg $env $opts $sw $sim $where
+}
+
+proc xschem_tools::pvt::batch {net simcfg env opts sw sim where} {
     set n [llength [lindex [xschem_tools::sweep::plan $sw $sim] 0 1]]
     set n [expr {$n * [llength [xschem_tools::sweep::plan $sw $sim]]}]
     say 1 "PVT batch: $n conditions in klayout-tools…"
     xschem_tools::simrun::spawn [file dirname $net] $env \
-        [list python3 -m klayout_tools.sim.pvt $net --config $simcfg {*}$args] \
-        [namespace code [list finished $sw [list [xschem get current_name] [xschem get sch_path]]]]
+        [list python3 -m klayout_tools.sim.pvt $net --config $simcfg {*}$opts] \
+        [namespace code [list finished $sw $where]]
 }
 
 proc xschem_tools::pvt::finished {sw where code text} {

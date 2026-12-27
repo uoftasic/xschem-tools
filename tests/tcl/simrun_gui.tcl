@@ -96,6 +96,30 @@ if {$::env(MODE) in {stale missing}} {
     close $out
     exit
 }
+if {$::env(MODE) in {pvt_stale pvt_missing}} {
+    # a PVT batch assembles the deck first, so it offers to extract as Simulate extracted views does
+    xschem_tools::simcfg::apply
+    xschem save
+    xschem_tools::pvt::run
+    wait_idle xschem_tools::pvt::busy 120
+    set q [lsearch -inline $::boxes "*kpex*"]
+    if {$::env(MODE) eq "pvt_stale"} {
+        say "pvt_stale: asks whether to extract again, naming the old netlist" \
+            [string match "*older than its layout:*inv: the rc netlist is older than*Extract it again now with kpex?*" $q]
+        say "pvt_stale: answered no, the batch runs on the old netlist" \
+            [expr {!$xschem_tools::pvt::busy && [info exists xschem_tools::pvt::last_output]
+                   && ![llength [lsearch -all $::boxes "*didn't run*"]]}]
+    } else {
+        say "pvt_missing: asks whether to extract it, naming the netlist" \
+            [string match "*not been extracted yet:*inv: no rc netlist*Extract it now with kpex?*" $q]
+        say "pvt_missing: answered no, the batch stops with klayout-tools' reason" \
+            [expr {!$xschem_tools::pvt::busy && ![info exists xschem_tools::pvt::last_output]
+                   && [string match "PVT batch: klayout-tools could not assemble*no rc netlist*" [lindex $::boxes end]]}]
+    }
+    if {[llength $::boxes]} { puts $::out "     box: [lindex $::boxes end]" }
+    close $out
+    exit
+}
 say "$::env(MODE): the Simulation menu has Simulate extracted views" \
     [expr {[$m entrycget 1 -label] eq "Simulate extracted views"}]
 $m invoke 1
