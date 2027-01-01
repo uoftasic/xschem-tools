@@ -14,8 +14,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${IMAGE:-hpretl/iic-osic-tools:2026.11@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380}
-# klayout-tools main with contract xschem 0.9.0 (uoftasic/klayout-tools 7c7ab46, after PR #6)
-KT_REF=${KT_REF:-7c7ab46e4bca79a788d6e79df85a5a609673f87d}
+# klayout-tools main with contract xschem 0.9.1 (uoftasic/klayout-tools 9d57e1b, after PR #7)
+KT_REF=${KT_REF:-9d57e1b2946c1fb9e2466b530eb1d209e9d128aa}
 KT_URL=${KT_URL:-https://github.com/uoftasic/klayout-tools.git}
 OUT=${OUT:-$here/tests/out}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/xschem-tools-tests
