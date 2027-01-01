@@ -215,22 +215,9 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker {mode sweep}} {
         }
     }
     lappend out "${indent}echo xt-run"
-    set first 1
-    set places [xschem_tools::simcfg::control_places $sim]
-    set i 0
-    foreach an [dict get $sim analyses] {
-        lappend out "${indent}[xschem_tools::simcfg::analysis_line $an]"
-        if {$mode ne "opt"} {
-            lappend out "${indent}write $raw"
-            if {$first} { lappend out "${indent}set appendwrite"; set first 0 }
-        }
-        # a meas right after its analysis (contract sim-config.md, Output)
-        if {[dict exists $places $i]} { foreach l [dict get $places $i] { lappend out "${indent}$l" } }
-        incr i
-    }
-    foreach l [dict get $places end] { lappend out "${indent}$l" }
     # the plotted nodes' range in each run, for the graph's y axis (xt_ measures are not shown in the table)
     set type [plot_type $sim]
+    set range [list]
     if {$type ne {} && [dict exists $sw plot] && $mode ne "opt"} {
         set i 0
         foreach n [dict get $sw plot] {
@@ -240,10 +227,28 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker {mode sweep}} {
                 if {![regexp -nocase {^v\((.*)\)$} $vec -> inner]} { incr i; continue }
                 set vec "vdb($inner)"
             }
-            lappend out "${indent}meas $type xt_hi$i max $vec" "${indent}meas $type xt_lo$i min $vec"
+            lappend range "meas $type xt_hi$i max $vec" "meas $type xt_lo$i min $vec"
             incr i
         }
     }
+    set first 1
+    set places [xschem_tools::simcfg::control_places $sim]
+    set i 0
+    foreach an [dict get $sim analyses] {
+        lappend out "${indent}[xschem_tools::simcfg::analysis_line $an]"
+        if {$mode ne "opt"} {
+            lappend out "${indent}write $raw"
+            if {$first} { lappend out "${indent}set appendwrite"; set first 0 }
+        }
+        # a meas right after its analysis (contract sim-config.md, Output), the range's after the plotted one
+        if {[dict exists $places $i]} { foreach l [dict get $places $i] { lappend out "${indent}$l" } }
+        if {[dict get $an type] eq $type} {
+            foreach l $range { lappend out "${indent}$l" }
+            set range {}
+        }
+        incr i
+    }
+    foreach l [dict get $places end] { lappend out "${indent}$l" }
     while {$indent ne ""} {
         set indent [string range $indent 2 end]
         lappend out "${indent}end"

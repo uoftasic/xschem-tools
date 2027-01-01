@@ -55,6 +55,7 @@ check "the saved testbench netlists with corner ss and .temp 85" \
 (cd "$work/sim" && ngspice -b tb_inv.spice >"$work/ng.log" 2>&1)
 check "ngspice runs it: op and tran plots, the measurement" \
   "grep -aq 'Plotname: Operating Point' '$work/sim/tb_inv.raw' && grep -aq 'Plotname: Transient Analysis' '$work/sim/tb_inv.raw' && grep -q '^tpd_hl ' '$work/ng.log'"
+res=$(gui edited); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
 
 # a testbench made from the PDK's template: hand-written commands and its own models block
 python3 - "$fix/sch/tb_inv.sch" "$proj/tb_inv.sch" <<'PY'

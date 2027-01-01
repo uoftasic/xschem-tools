@@ -20,6 +20,11 @@ for {set i 0} {$i <= [$m index end]} {incr i} {
 say "adding the menu twice adds it once" [expr {$n == 1}]
 
 set mode $::env(MODE)
+if {$mode eq "edited"} {
+    # a line added by hand inside SIMCMD: the marker still matches the config
+    xschem setprop instance SIMCMD value [xschem_tools::simcfg::setprop_value \
+        "[xschem getprop instance_notcl SIMCMD value]\n* my own note"]
+}
 $m invoke 0
 update
 say "the dialog opens" [winfo exists .xt_simcmd]
@@ -59,9 +64,20 @@ if {$mode eq "new"} {
 } elseif {$mode eq "edit"} {
     say "existing config: its values" [expr {$v(tran,step) eq "10p" && $v(models,corner) eq "ss" && $v(ac,sweep) eq "oct"}]
     say "existing config: the blocks match it" [string match "*SIMCMD matches*" [.xt_simcmd.f.note cget -text]]
+    say "existing config: neither block reads as edited by hand" \
+        [expr {![string match "*by hand*" [.xt_simcmd.f.note cget -text]] && ![string match "*older than*" [.xt_simcmd.f.note cget -text]]}]
     $nb.ac.on invoke
     .xt_simcmd.f.ok invoke
     say "turning AC off regenerates SIMCMD" [expr {![string match "*\nac *" [xschem getprop instance_notcl SIMCMD value]]}]
+    xschem save
+} elseif {$mode eq "edited"} {
+    say "a hand edit inside a generated SIMCMD is reported" \
+        [string match "*SIMCMD was edited by hand: OK replaces the edits.*" [.xt_simcmd.f.note cget -text]]
+    say "SIMMODELS, untouched, is not reported as edited" [expr {![string match "*SIMMODELS*" [.xt_simcmd.f.note cget -text]]}]
+    .xt_simcmd.f.ok invoke
+    say "OK asks before replacing the edit" [string match "SIMCMD was edited by hand. Replace it*" [lindex $::boxes end]]
+    say "answered OK, the block is regenerated without the edit" \
+        [expr {![string match "*my own note*" [xschem getprop instance_notcl SIMCMD value]]}]
     xschem save
 } elseif {$mode eq "handwritten"} {
     say "a hand-written SIMCMD is reported" [string match "*written by hand*" [.xt_simcmd.f.note cget -text]]

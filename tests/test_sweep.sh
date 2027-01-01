@@ -70,6 +70,10 @@ eq "loop: in ac, a voltage's range in dB, a current's left out" \
   "puts [regexp -all -inline -line {meas.*} [xschem_tools::sweep::loop_block {axes {{type temperature values 27}} plot {out i(vdd)}} {analyses {{type ac sweep dec points 10 start 1 stop 1g}}} r.raw {*}]]" \
   "{meas ac xt_hi0 max vdb(out)} {meas ac xt_lo0 min vdb(out)}"
 
+eq "loop: with tran then ac, the range is measured on the tran plot, before ac runs" \
+  "puts [regexp -all -inline -line {^\\s*(?:tran|ac|meas).*} [xschem_tools::sweep::loop_block {axes {{type temperature values 27}} plot {out}} {analyses {{type tran step 1n stop 10n} {type ac sweep dec points 10 start 1 stop 1g}}} r.raw {*}]]" \
+  "{  tran 1n 10n} {  meas tran xt_hi0 max v(out)} {  meas tran xt_lo0 min v(out)} {  ac dec 10 1 1g}"
+
 # the loop block in ngspice: a param, the temperature and a source value per pass, one raw file, one meas each
 if command -v ngspice >/dev/null; then
   cat > "$work/rc.spice" <<'EOF'

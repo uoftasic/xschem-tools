@@ -144,7 +144,11 @@ rm "$proj/tb_inv.sweep.json"
 # the layout newer than its extracted netlist, then no extracted netlist at all
 touch -d '1 hour ago' "$proj/inv.gds.kt/pex/inv_RC.spice"; touch "$proj/inv.gds"
 res=$(gui stale); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+echo '{"version": "0.1.0", "axes": [{"type": "corner", "values": ["tt", "ss"]}]}' > "$proj/tb_inv.sweep.json"
+res=$(gui pvt_stale); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
 mv "$proj/inv.gds.kt/pex/inv_RC.spice" "$work/"
+res=$(gui pvt_missing); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
+rm "$proj/tb_inv.sweep.json"
 res=$(gui missing); echo "$res"; echo "$res" | grep -q '^FAIL' && fail=1
 mv "$work/inv_RC.spice" "$proj/inv.gds.kt/pex/"
 finish

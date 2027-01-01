@@ -157,29 +157,48 @@ proc xschem_tools::simdlg::contract_version {} {
 xschem_tools::simdlg::contract_version
 
 # -- the dialog (Tk, xschem) ----------------------------------------------------------------------------------
-# What the open schematic already has: SIMCMD's status against the config, and other blocks with .lib lines
-# (a PDK template's TT_MODELS would load the models twice).
+# What the open schematic already has: the SIMCMD and SIMMODELS blocks' status against the config, and other
+# blocks with .lib lines (a PDK template's TT_MODELS would load the models twice). Returns {ask notes}: `ask` is
+# the question OK asks before it overwrites a block written or edited by hand (contract sim-config.md: the dialog
+# says so first), empty when there is nothing to lose.
 proc xschem_tools::simdlg::blocks_report {cfg} {
     set notes [list]
-    set simcmd {}
+    set blocks [dict create]
     for {set i 0} {$i < [xschem get instances]} {incr i} {
         set name [xschem getprop instance $i name]
         set val [xschem getprop instance_notcl $i value]
-        if {$name eq "SIMCMD"} { set simcmd $val; continue }
-        if {$name ne "SIMMODELS" && [regexp -line {^\s*\.lib\s} $val]} {
+        if {$name in {SIMCMD SIMMODELS}} { dict set blocks $name $val; continue }
+        if {[regexp -line {^\s*\.lib\s} $val]} {
             lappend notes "$name also has .lib lines: delete it, or the models load twice."
         }
     }
-    if {$simcmd ne {}} {
-        switch -- [xschem_tools::simcfg::status $cfg $simcmd] {
-            current { set s "SIMCMD matches [file tail $cfg]." }
-            stale   { set s "SIMCMD is older than [file tail $cfg]: OK regenerates it." }
-            foreign { set s "SIMCMD was made from another config: OK replaces it." }
-            none    { set s "SIMCMD was written by hand: OK replaces it." }
+    set said [list]
+    set hand [list]
+    foreach name {SIMCMD SIMMODELS} {
+        if {![dict exists $blocks $name]} { continue }
+        set val [dict get $blocks $name]
+        set st [xschem_tools::simcfg::status $cfg $val]
+        if {$st eq "current"} {
+            # the marker matches the file, so the block should be exactly what the file makes
+            set gen [expr {$name eq "SIMCMD" ? "simcmd" : "simmodels"}]
+            if {![catch {xschem_tools::simcfg::$gen $cfg} text] && [string trim $text] ne [string trim $val]} {
+                set st edited
+            }
         }
-        set notes [linsert $notes 0 $s]
+        switch -- $st {
+            current { if {$name eq "SIMCMD"} { lappend said "SIMCMD matches [file tail $cfg]." } }
+            stale   { lappend said "$name is older than [file tail $cfg]: OK regenerates it, and a hand edit in it is lost." }
+            foreign { lappend said "$name was made from another config: OK replaces it." }
+            edited  { lappend said "$name was edited by hand: OK replaces the edits."; lappend hand "$name was edited by hand" }
+            none    { lappend said "$name was written by hand: OK replaces it."; lappend hand "$name was written by hand" }
+        }
     }
-    return [list [expr {$simcmd ne {} && [xschem_tools::simcfg::status $cfg $simcmd] eq "none"}] $notes]
+    set ask {}
+    if {[llength $hand]} {
+        set what [expr {[llength $hand] == 1 ? "it with the generated block" : "them with the generated blocks"}]
+        set ask "[join $hand {, and }]. Replace $what?"
+    }
+    return [list $ask [concat $said $notes]]
 }
 
 proc xschem_tools::simdlg::open {} {
@@ -325,9 +344,8 @@ proc xschem_tools::simdlg::ok {} {
         tk_messageBox -parent $W -icon error -title "Simulation command" -message $err
         return
     }
-    if {$handwritten && [tk_messageBox -parent $W -icon warning -type okcancel -title "Simulation command" \
-            -message "SIMCMD was written by hand. Replace it with the generated block?\n\
-                      ([file tail $cfg] is saved either way.)"] ne "ok"} {
+    if {$handwritten ne {} && [tk_messageBox -parent $W -icon warning -type okcancel -title "Simulation command" \
+            -message "$handwritten\n([file tail $cfg] is saved either way.)"] ne "ok"} {
         destroy $W
         return
     }

@@ -85,7 +85,7 @@ proc xschem_tools::layout::paths_of {sch_path insts expand} {
 proc xschem_tools::layout::request {line done} {
     variable CONNECT_MS
     variable MAX_LINE
-    if {[string length $line] + 1 > $MAX_LINE} { after 0 [list {*}$done bad_reply "the request is too large"]; return }
+    if {[string length [encoding convertto utf-8 $line]] + 1 > $MAX_LINE} { after 0 [list {*}$done bad_reply "the request is too large"]; return }
     if {[catch {socket -async 127.0.0.1 [port]} sock]} {
         after 0 [list {*}$done not_listening $sock]
         return
